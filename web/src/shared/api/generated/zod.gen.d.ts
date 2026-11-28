@@ -1734,9 +1734,11 @@ export declare const zGetPlatformRuntimeConfigurationResponse: z.ZodObject<{
     loadedAt: z.ZodISODateTime;
 }, z.core.$strip>;
 /**
- * Session cleared
+ * Session cleared; when endSessionUrl is present the browser must visit it to end the identity provider session
  */
-export declare const zLogoutResponse: z.ZodVoid;
+export declare const zLogoutResponse: z.ZodObject<{
+    endSessionUrl: z.ZodOptional<z.ZodURL>;
+}, z.core.$strip>;
 /**
  * Internal user profile and organization memberships
  */

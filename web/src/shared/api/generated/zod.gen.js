@@ -1038,9 +1038,11 @@ export const zGetPlatformAdminOverviewResponse = zPlatformAdminOverview;
  */
 export const zGetPlatformRuntimeConfigurationResponse = zPlatformRuntimeConfiguration;
 /**
- * Session cleared
+ * Session cleared; when endSessionUrl is present the browser must visit it to end the identity provider session
  */
-export const zLogoutResponse = z.void();
+export const zLogoutResponse = z.object({
+    endSessionUrl: z.url().optional()
+});
 /**
  * Internal user profile and organization memberships
  */

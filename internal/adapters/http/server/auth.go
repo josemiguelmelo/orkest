@@ -36,6 +36,8 @@ type platformAuth struct {
 	httpClient    *http.Client
 	verifier      *oidc.IDTokenVerifier
 	secure        bool
+	endSessionURL string
+	postLogoutURL string
 	users         *identity.UserRegistrationService
 	organizations *organization.OrganizationService
 	local         *identity.LocalAuthenticationService
@@ -66,7 +68,25 @@ func newPlatformAuth(ctx context.Context, users *identity.UserRegistrationServic
 	if err != nil {
 		return nil, fmt.Errorf("configure public OIDC authorization endpoint: %w", err)
 	}
+	var providerClaims struct {
+		EndSessionEndpoint string `json:"end_session_endpoint"`
+	}
+	if err := provider.Claims(&providerClaims); err != nil {
+		return nil, fmt.Errorf("read OIDC provider metadata: %w", err)
+	}
+	endSessionURL := ""
+	if providerClaims.EndSessionEndpoint != "" {
+		endSessionURL, err = publicOIDCEndpoint(issuer, providerClaims.EndSessionEndpoint)
+		if err != nil {
+			return nil, fmt.Errorf("configure public OIDC end session endpoint: %w", err)
+		}
+	}
+	postLogoutURL := ""
+	if parsed, parseErr := url.Parse(redirectURL); parseErr == nil && parsed.Scheme != "" && parsed.Host != "" {
+		postLogoutURL = parsed.Scheme + "://" + parsed.Host + "/"
+	}
 	return &platformAuth{
+		endSessionURL: endSessionURL, postLogoutURL: postLogoutURL,
 		config: oauth2.Config{
 			ClientID: clientID, ClientSecret: envOr("OIDC_CLIENT_SECRET", "orkest-local-secret"),
 			Endpoint: endpoint, RedirectURL: redirectURL,
@@ -222,10 +242,15 @@ func (a *platformAuth) callback(w http.ResponseWriter, r *http.Request) {
 
 func (a *platformAuth) logout(w http.ResponseWriter, r *http.Request) {
 	localToken := ""
+	idTokenHint := ""
 	if header := r.Header.Get("Authorization"); strings.HasPrefix(header, "Bearer local.") {
 		localToken = strings.TrimPrefix(header, "Bearer ")
 	} else if cookie, err := r.Cookie(sessionCookie); err == nil {
-		localToken = cookie.Value
+		if strings.HasPrefix(cookie.Value, "local.") {
+			localToken = cookie.Value
+		} else {
+			idTokenHint = cookie.Value
+		}
 	}
 	if localToken != "" {
 		if err := a.local.RevokeSession(r.Context(), localToken); err != nil {
@@ -234,7 +259,30 @@ func (a *platformAuth) logout(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", HttpOnly: true, Secure: a.secure, SameSite: http.SameSiteLaxMode, MaxAge: -1})
 	http.SetCookie(w, &http.Cookie{Name: refreshCookie, Value: "", Path: "/", HttpOnly: true, Secure: a.secure, SameSite: http.SameSiteLaxMode, MaxAge: -1})
-	w.WriteHeader(http.StatusNoContent)
+	response := map[string]string{}
+	if endSession := a.endSessionLocation(idTokenHint); endSession != "" {
+		response["endSessionUrl"] = endSession
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(response)
+}
+
+func (a *platformAuth) endSessionLocation(idTokenHint string) string {
+	if a.endSessionURL == "" || idTokenHint == "" {
+		return ""
+	}
+	endpoint, err := url.Parse(a.endSessionURL)
+	if err != nil {
+		return ""
+	}
+	query := endpoint.Query()
+	query.Set("id_token_hint", idTokenHint)
+	query.Set("client_id", a.config.ClientID)
+	if a.postLogoutURL != "" {
+		query.Set("post_logout_redirect_uri", a.postLogoutURL)
+	}
+	endpoint.RawQuery = query.Encode()
+	return endpoint.String()
 }
 
 func (a *platformAuth) localLogin(w http.ResponseWriter, r *http.Request) {

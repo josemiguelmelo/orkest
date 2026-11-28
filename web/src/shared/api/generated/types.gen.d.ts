@@ -1936,9 +1936,11 @@ export type LogoutData = {
 };
 export type LogoutResponses = {
     /**
-     * Session cleared
+     * Session cleared; when endSessionUrl is present the browser must visit it to end the identity provider session
      */
-    204: void;
+    200: {
+        endSessionUrl?: string;
+    };
 };
 export type LogoutResponse = LogoutResponses[keyof LogoutResponses];
 export type GetCurrentUserData = {

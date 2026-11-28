@@ -573,8 +573,16 @@ paths:
       operationId: logout
       summary: Clear the local session cookie
       responses:
-        "204":
-          description: Session cleared
+        "200":
+          description: Session cleared; when endSessionUrl is present the browser must visit it to end the identity provider session
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  endSessionUrl:
+                    type: string
+                    format: uri
   /api/me:
     get:
       tags: [Users]

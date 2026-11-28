@@ -192,9 +192,9 @@ function ShellContent({ session }: { session: CurrentUser }) {
   );
   async function logout() {
     try {
-      await data(sdk.logout(command));
+      const result = await data(sdk.logout(command));
       client.clear();
-      window.location.assign('/');
+      window.location.assign(result?.endSessionUrl ?? '/');
     } catch (error) {
       setLogoutError(error);
     }
