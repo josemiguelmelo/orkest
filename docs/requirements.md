@@ -416,7 +416,7 @@ Retention, recovery-time, host-loss, and availability targets remain open.
 - Define invitations and external membership provisioning beyond first login.
 - Define source comment synchronization and outbound writes; polling, source
   closure, and selected-source removal already have documented behavior.
-- Define resource limits, network policy, cleanup, retention, audit, and cost reporting.
+- Define resource limits, network policy, cleanup, retention, and audit.
 - Define backup/recovery objectives; host/disk-loss recovery remains deferred.
 - Define external workflow event conditions and artifact representations beyond
   stored text/JSON and external references.
@@ -454,3 +454,26 @@ verification constraints are in
 task-page UI is implemented; full browser journeys, Local/Kubernetes support, and
 production qualification remain outstanding. Implementation does not establish
 production release readiness.
+
+## 13. Runtime usage and task costs
+
+Confirmed scope for #118:
+
+- Inspect known model/runtime usage and reported amounts or API-equivalent estimates
+  by task, workflow stage, individual stage visit, and run.
+- Snapshot workflow/stage identity, stage-entry version and display name atomically
+  at run reservation. Task movement never reallocates an existing run. Queued
+  prompts within that run retain its attribution; a new continued-session run gets
+  a new snapshot. Unreliable pre-feature attribution remains unknown.
+- Count only incremental usage across continued sessions, replay and recovery.
+  Retain evidence from failed, cancelled and interrupted work. Ambiguous source
+  ordering, attribution or baselines remains visibly partial/unattributed.
+- Separate exact monetary currencies and credits. Reported amounts and estimates
+  of the same usage are alternative views, never additive or a provider invoice.
+- Missing values are unknown, not zero. Show coverage and provisional active totals.
+  Runtime support and live verification limits remain explicit.
+- Existing workspace read authorization applies to every summary and detail.
+  This feature does not start work, change models, or alter session compatibility.
+- Infrastructure costs, budgets, invoice reconciliation, exports and workspace
+  dashboards are deferred. The accounting contract and capability inventory are in
+  [runtime costs](development/runtime-costs.md).
