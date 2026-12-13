@@ -13,6 +13,7 @@ import (
 
 	sharedacp "github.com/josemiguelmelo/orkest/internal/adapters/runtime/acp"
 	"github.com/josemiguelmelo/orkest/internal/adapters/runtime/profiles/opencode"
+	"github.com/josemiguelmelo/orkest/internal/adapters/runtime/profiles/opencode/opencodetest"
 	"github.com/josemiguelmelo/orkest/internal/adapters/runtime/runtimehost"
 	configmodel "github.com/josemiguelmelo/orkest/internal/agentctl/config/model"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -20,6 +21,7 @@ import (
 
 // The same test binary serves as a real stdio MCP subprocess. It never needs a model.
 func TestMain(m *testing.M) {
+	opencodetest.Run(opencode.Version)
 	if os.Getenv("ORKEST_TEST_STDIO_CHILD") == "1" {
 		os.Exit(runStdioMCP())
 	}

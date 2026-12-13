@@ -194,7 +194,11 @@ func TestV1ManifestRestoreAndFollowUp(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	session, err := opencodetest.NewHost(binary, environment).Restore(ctx, config)
+	var usage []interaction.UsageObservation
+	session, err := opencodetest.NewHost(binary, environment).StartWithUsage(ctx, config, true, func(observation interaction.UsageObservation) error {
+		usage = append(usage, observation)
+		return nil
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,6 +206,9 @@ func TestV1ManifestRestoreAndFollowUp(t *testing.T) {
 	var text string
 	if _, err = session.Prompt(ctx, interaction.Command{ID: "legacy-follow-up", Text: "hello"}, agentruntime.PromptObserver{Update: func(update interaction.Update) error { text += update.Text; return nil }}); err != nil {
 		t.Fatal(err)
+	}
+	if len(usage) != 1 || usage[0].Completeness != "unavailable" || usage[0].OriginRunID != config.RunID || usage[0].OriginCommandID != "legacy-follow-up" || usage[0].RuntimeVersion != opencode.Version {
+		t.Fatalf("legacy follow-up usage: %+v", usage)
 	}
 	if text != "Hello from fixture" {
 		t.Fatalf("follow-up failed: %q", text)

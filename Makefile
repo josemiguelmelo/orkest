@@ -44,6 +44,9 @@ help:
 	@echo "check-runtime-boundaries Enforce runtime profile and communication dependencies"
 	@echo "test-recovery-unit Run deterministic session/queue/recovery tests with race detection"
 	@echo "test-recovery      Also verify real OpenCode continuation (requires explicit model and credentials)"
+	@echo "test-runtime-usage Verify real usage and same-session continuation for an explicitly selected runtime/model"
+	@echo "test-task-cost-accounting Run connected worker/journal/PostgreSQL/API recovery qualification (DATABASE_URL required)"
+	@echo "test-task-cost-accounting-browser Also verify recovered costs in desktop/mobile browsers"
 	@echo "test-postgres     Test PostgreSQL repositories (requires DATABASE_URL or all POSTGRES_* settings)"
 	@echo "docker-agentctl-images Build the agentctl base and separate runtime images"
 	@echo "docker-agentctl-push-local Build and push runtime images to the local registry"
@@ -176,6 +179,21 @@ test-recovery-unit:
 test-recovery: test-recovery-unit
 	@{ test -n "$$ORKEST_OPENCODE_BINARY" && test -n "$$ORKEST_TEST_MODEL_PROVIDER" && test -n "$$ORKEST_TEST_MODEL_ID"; } || (echo "Set ORKEST_OPENCODE_BINARY, ORKEST_TEST_MODEL_PROVIDER, ORKEST_TEST_MODEL_ID and grant credentials with ORKEST_TEST_PROVIDER_ENV; real continuation is unverified without them"; exit 1)
 	go test -tags=integration ./tests/integration -run 'TestOpenCodeHandshake|TestOpenCodeStdioMCPHandshake|TestOpenCodeContinuation' -count=1 -timeout=5m -v
+
+.PHONY: test-runtime-usage
+# Sends real prompts only to the explicitly selected pinned runtime/model.
+test-runtime-usage:
+	@{ test -n "$$ORKEST_USAGE_TEST_RUNTIME" && test -n "$$ORKEST_USAGE_TEST_BINARY" && test -n "$$ORKEST_TEST_MODEL_PROVIDER" && test -n "$$ORKEST_TEST_MODEL_ID"; } || (echo "Set ORKEST_USAGE_TEST_RUNTIME, ORKEST_USAGE_TEST_BINARY, ORKEST_TEST_MODEL_PROVIDER, ORKEST_TEST_MODEL_ID and explicitly grant credential names with ORKEST_TEST_PROVIDER_ENV"; exit 1)
+	go test ./tests/integration -run '^TestRuntimeUsageContinuation$$' -count=1 -timeout=4m -v
+
+.PHONY: test-task-cost-accounting test-task-cost-accounting-browser
+test-task-cost-accounting:
+	@test -n "$$DATABASE_URL" || (echo "Set DATABASE_URL to a PostgreSQL test database; this target creates and removes an isolated schema"; exit 1)
+	go test -race ./tests/integration -run '^TestTaskCostAccountingRecovery$$' -count=1 -timeout=3m -v
+
+test-task-cost-accounting-browser: build
+	@test -n "$$DATABASE_URL" || (echo "Set DATABASE_URL to a PostgreSQL test database and install pinned Playwright Chromium"; exit 1)
+	ORKEST_COST_BROWSER=1 go test -race ./tests/integration -run '^TestTaskCostAccountingRecovery$$' -count=1 -timeout=3m -v
 
 .PHONY: test-runtime-conformance qualify-runtime
 test-runtime-conformance:

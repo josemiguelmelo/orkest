@@ -68,6 +68,16 @@ func (s *Session) Prompt(ctx context.Context, command interaction.Command, obser
 	defer s.promptMu.Unlock()
 	promptContext, cancel := context.WithCancel(ctx)
 	defer cancel()
+	s.callbacks.mu.Lock()
+	s.callbacks.usageCommandID = command.ID
+	s.callbacks.usageAttempt = command.UsageAttempt
+	s.callbacks.mu.Unlock()
+	defer func() {
+		s.callbacks.mu.Lock()
+		s.callbacks.usageCommandID = ""
+		s.callbacks.usageAttempt = ""
+		s.callbacks.mu.Unlock()
+	}()
 	s.callbacks.attachObserver(promptContext, cancel, observer)
 	defer s.callbacks.detachObserver()
 	text := interaction.EncodeCommandPrompt(command.ID, command.Text)

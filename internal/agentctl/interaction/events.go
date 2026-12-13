@@ -9,6 +9,7 @@ import (
 type EventType string
 
 const (
+	EventUsageObserved     EventType = "usage_observed"
 	EventRuntimeStopped    EventType = "runtime_stopped"
 	EventPromptStarted     EventType = "prompt_started"
 	EventPromptInterrupted EventType = "prompt_interrupted"
@@ -74,6 +75,7 @@ type Event struct {
 	CommandID        string            `json:"commandId,omitempty"`
 	RequestID        string            `json:"requestId,omitempty"`
 	Text             string            `json:"text,omitempty"`
+	Usage            *UsageObservation `json:"usage,omitempty"`
 	Update           *Update           `json:"update,omitempty"`
 	Permission       *Permission       `json:"permission,omitempty"`
 	Question         *Question         `json:"question,omitempty"`

@@ -195,3 +195,53 @@ export const stageProvidersQuery = (userID: string) =>
     queryFn: ({ signal }) =>
       data(sdk.listWorkflowStageIntegrationProviders({ ...command, signal })),
   });
+
+export const taskCostsQuery = (s: WorkspaceScope, taskID: string) =>
+  queryOptions({
+    queryKey: [...keys.workspace(s), 'tasks', taskID, 'costs'],
+    queryFn: ({ signal }) =>
+      data(sdk.getTaskCosts({ ...command, path: { ...path(s), taskID }, signal })),
+    refetchInterval: 2000,
+  });
+export const taskCostRunsQuery = (s: WorkspaceScope, taskID: string, after = '') =>
+  queryOptions({
+    queryKey: [...keys.workspace(s), 'tasks', taskID, 'costs', 'runs', after],
+    queryFn: ({ signal }) =>
+      data(
+        sdk.listTaskCostRuns({
+          ...command,
+          path: { ...path(s), taskID },
+          query: { after, limit: 25 },
+          signal,
+        }),
+      ),
+    refetchInterval: 2000,
+  });
+export const taskCostObservationsQuery = (
+  s: WorkspaceScope,
+  taskID: string,
+  runID: string,
+  after = '',
+) =>
+  queryOptions({
+    queryKey: [
+      ...keys.workspace(s),
+      'tasks',
+      taskID,
+      'costs',
+      'runs',
+      runID,
+      'observations',
+      after,
+    ],
+    queryFn: ({ signal }) =>
+      data(
+        sdk.listTaskCostObservations({
+          ...command,
+          path: { ...path(s), taskID, runID },
+          query: { after, limit: 25 },
+          signal,
+        }),
+      ),
+    refetchInterval: 2000,
+  });

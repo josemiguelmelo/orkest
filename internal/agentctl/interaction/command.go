@@ -29,6 +29,10 @@ type CommandStatus struct {
 }
 
 type Command struct {
+	// UsageAttempt is derived from the durable delivery event. It distinguishes
+	// a reconciled continuation from the earlier interrupted native invocation.
+	UsageAttempt string
+
 	ID   string
 	Text string
 }

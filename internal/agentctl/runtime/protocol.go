@@ -63,3 +63,9 @@ type HistoryObservation struct {
 	Kind HistoryObservationKind
 	Text string
 }
+
+// UsageCallbacks receives session-scoped telemetry, including load/history data
+// when no prompt observer exists. The receiver persists before returning success.
+type UsageCallbacks interface {
+	Usage(interaction.UsageObservation) error
+}

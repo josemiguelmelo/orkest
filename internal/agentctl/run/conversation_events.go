@@ -47,7 +47,11 @@ func (c *conversation) commitEventUnderEventLock(event interaction.Event) error 
 	event.TaskID = config.TaskID
 	event.RunID = config.RunID
 	event.TaskSessionID = config.TaskSessionID
-	event.SessionID = c.session.SessionID()
+	if c.session != nil {
+		event.SessionID = c.session.SessionID()
+	} else if event.Usage != nil {
+		event.SessionID = event.Usage.NativeSessionID
+	}
 	journal := c.journal
 	validationErr := c.state.validate(event)
 	c.mu.RUnlock()
@@ -96,4 +100,22 @@ func (c *conversation) Subscribe(after uint64) ([]interaction.Event, <-chan inte
 		c.subscriptions.Remove(channel)
 	}
 	return events, channel, stop, nil
+}
+
+// recordUsage admits telemetry independently of prompt lifecycle. Its native
+// origin stays in the payload; envelope identity always belongs to this journal.
+func (c *conversation) recordUsage(usage interaction.UsageObservation) error {
+	c.eventMu.Lock()
+	defer c.eventMu.Unlock()
+	if err := c.ensureJournalUnderEventLock(); err != nil {
+		return err
+	}
+	c.mu.RLock()
+	terminal := c.closed || c.state.runEnded
+	c.mu.RUnlock()
+	if terminal {
+		c.logger.Warn("runtime usage rejected after terminal journal cutoff")
+		return interaction.ErrConversation
+	}
+	return c.commitEventUnderEventLock(interaction.Event{Type: interaction.EventUsageObserved, Usage: &usage})
 }

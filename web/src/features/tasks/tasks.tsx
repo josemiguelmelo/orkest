@@ -1,3 +1,4 @@
+import { TaskCosts } from './costs';
 import { useWorkflow } from '../workflow/workflow';
 import { TaskArtifacts } from './artifacts';
 import { TaskChat } from './task-chat';
@@ -952,6 +953,7 @@ export function TaskPage(): JSX.Element {
               </div>
             </details>
           </div>
+          <TaskCosts key={item.id} taskID={item.id} />
           <TaskArtifacts taskID={item.id} />
           <TaskChat key={item.id} task={item} />
         </div>

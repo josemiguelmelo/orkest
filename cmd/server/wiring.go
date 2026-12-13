@@ -46,6 +46,7 @@ import (
 	"github.com/josemiguelmelo/orkest/internal/server/scheduledjob"
 	"github.com/josemiguelmelo/orkest/internal/server/skill"
 	"github.com/josemiguelmelo/orkest/internal/server/task"
+	"github.com/josemiguelmelo/orkest/internal/server/taskcost"
 	"github.com/josemiguelmelo/orkest/internal/server/taskeditor"
 	"github.com/josemiguelmelo/orkest/internal/server/taskintegration"
 	"github.com/josemiguelmelo/orkest/internal/server/workflow"
@@ -418,6 +419,7 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 		Agents:            agents,
 		CodeRepositories:  codeRepositories,
 		Tasks:             tasks,
+		TaskCosts:         taskcost.NewTaskCostService(postgres.NewTaskCostPostgresRepository(database)),
 		Integrations:      integrations,
 		StageIntegrations: stageIntegrations,
 		MCPServers:        mcpServerService,

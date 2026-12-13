@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -46,7 +47,33 @@ func Run(t *testing.T, factory Factory, profile Profile) {
 	if host.Runtime() != config.Runtime || host.Version() == "" {
 		t.Fatal("runtime identity is incomplete")
 	}
-	first, err := host.Launch(ctx, config)
+	usageHost, ok := host.(agentruntime.UsageRuntimeHost)
+	if !ok {
+		t.Fatal("runtime does not expose usage coverage")
+	}
+	var usageMu sync.Mutex
+	var usage []interaction.UsageObservation
+	usageSink := func(observation interaction.UsageObservation) error {
+		usageMu.Lock()
+		defer usageMu.Unlock()
+		usage = append(usage, observation)
+		return nil
+	}
+	requireUsage := func(commandID, runID string) {
+		t.Helper()
+		usageMu.Lock()
+		defer usageMu.Unlock()
+		for _, observation := range usage {
+			if observation.OriginCommandID == commandID && observation.OriginRunID == runID {
+				if observation.NativeSessionID == "" || observation.Runtime != string(config.Runtime) || observation.RuntimeVersion != host.Version() || observation.ObservedAt.IsZero() || observation.Completeness == "" {
+					t.Fatalf("incomplete usage identity/coverage: %+v", observation)
+				}
+				return
+			}
+		}
+		t.Fatalf("missing explicit usage or unavailable coverage for %s/%s", runID, commandID)
+	}
+	first, err := usageHost.StartWithUsage(ctx, config, false, usageSink)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,6 +100,7 @@ func Run(t *testing.T, factory Factory, profile Profile) {
 	}
 	token = "orkest-context-" + token
 	verifyStreaming(t, ctx, first, profile.Remember(token), observer, &output)
+	requireUsage("remember", config.RunID)
 	verifyConfiguration(t, ctx, first, profile.Configuration, observer, &output)
 	verifyPermission(t, ctx, first, profile.Permission, observer)
 	verifyQuestion(t, ctx, first, "question", profile.Question, observer, &output)
@@ -81,7 +109,7 @@ func Run(t *testing.T, factory Factory, profile Profile) {
 	path := filepath.Join(work, "untracked.txt")
 	suspended := interruptSession(t, ctx, first, profile.Suspend, path, observer)
 	config.RunID = "revision-2"
-	restored, err := host.Restore(ctx, config)
+	restored, err := usageHost.StartWithUsage(ctx, config, true, usageSink)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,6 +131,7 @@ func Run(t *testing.T, factory Factory, profile Profile) {
 	if _, err = restored.Prompt(ctx, interaction.Command{ID: "recall", Text: profile.Recall}, observer); err != nil {
 		t.Fatal(err)
 	}
+	requireUsage("recall", config.RunID)
 	if !strings.Contains(output.String(), token) {
 		t.Fatal("restored session lost conversation context")
 	}

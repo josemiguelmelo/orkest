@@ -16,6 +16,9 @@ are not passing results.
 | `make test-recovery-unit` | Deterministic restore, queue, session and delivery contracts, with race detection | Go |
 | `make test-integration` | Real OpenCode handshake/create/load; model continuation when explicitly configured | Pinned executable through `ORKEST_OPENCODE_BINARY` |
 | `make test-recovery` | Recovery unit suite plus real OpenCode restore and successful follow-up | Pinned executable, explicit provider/model, credentials if required |
+| `make test-runtime-usage` | Real selected runtime first prompt, usage journal, same-session restore, successful follow-up and replay | Explicit runtime/binary/provider/model and credential allow-list; makes real model requests |
+| `make test-task-cost-accounting` | Connected ACP fixture → worker journal/HTTP/WebSocket → PostgreSQL → authenticated cost API, recovery, corrections, mixed units and scope isolation, with race detection | `DATABASE_URL`; creates and removes an isolated schema; no model credentials |
+| `make test-task-cost-accounting-browser` | The same recovered accounting data rendered through the production cost API and built task UI on desktop/mobile | `DATABASE_URL`, frontend dependencies and pinned Playwright Chromium; builds the app first |
 | `make test-docker` | Shared executor launch and real host bind access | Docker Engine; builds runtime images |
 | `make test-docker-session-restore` | Runtime session storage restore, retained files and fresh-session separation without prompts | Docker Engine, pinned image and an explicitly selected model available to OpenCode |
 | `make test-docker-session-continuation` | Real Docker restore and successful follow-up through the shared executor | Docker Engine, pinned image, explicitly selected provider/model and credentials |
@@ -88,6 +91,47 @@ session identity after credential rotation, and graceful subprocess shutdown.
 It makes no model request and does not qualify model-driven tool calls.
 
 ## Runtime qualification
+
+For deterministic connected accounting qualification, run:
+
+```sh
+make test-task-cost-accounting
+make test-task-cost-accounting-browser
+```
+
+These targets require an explicitly exported PostgreSQL URL. The fixture uses an
+isolated schema, a local test account with workspace Viewer access, the real
+worker stream mappings and production authenticated cost routes. Browser checks
+read actual database-backed costs; unrelated task/editor/activity resources are
+stubbed. Synthetic ACP samples and a test-only known pricing tier exercise exact
+estimates without asserting any native runtime's billing tier. See the
+[scenario matrix and remaining live prerequisites](runtime-costs.md#qualification).
+
+The normal Playwright suite skips the connected browser case when it has no
+fixture URL; use the explicit target above to qualify it. Trace capture is off
+for this authenticated fixture, and temporary session tokens are excluded from
+diagnostic output.
+
+For focused runtime-cost qualification, select a runtime and its pinned executable:
+
+```sh
+export ORKEST_USAGE_TEST_RUNTIME=codex
+export ORKEST_USAGE_TEST_BINARY=/absolute/path/to/codex-acp
+export ORKEST_TEST_MODEL_PROVIDER=openai
+export ORKEST_TEST_MODEL_ID='your-explicitly-authorized-model'
+export ORKEST_TEST_PROVIDER_ENV=ORKEST_CODEX_AUTH_FILE
+export ORKEST_CODEX_AUTH_FILE=/absolute/path/to/auth.json
+export ORKEST_USAGE_TEST_REQUIRE_TOKENS=true
+make test-runtime-usage
+```
+
+All five runtime names are supported by this focused test. Use the applicable
+provider credential names instead of the Codex auth file for other runtimes.
+The target rejects missing runtime/binary/model settings. The test records whether
+structured tokens or an explicit unavailable observation was received; requiring
+tokens makes missing native support a failure. It does not qualify every approval,
+MCP, cancellation, compaction, subagent, or invoicing scenario. Full conformance
+below remains a separate gate; keep each runtime/scenario's evidence explicit.
 
 Select one profile with `make qualify-runtime QUALIFY_RUNTIME=<runtime>`.
 `make qualify-runtime` without a filter selects all profiles. The target sets

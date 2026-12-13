@@ -34,6 +34,9 @@ func (c *client) handleRequest(ctx context.Context, method string, raw json.RawM
 		}
 		result, err = c.RequestPermission(ctx, request)
 	case "session/update":
+		if handled, usageErr := c.usageNotification(raw); handled {
+			return nil, usageRequestError(usageErr)
+		}
 		var request sdk.SessionNotification
 		if json.Unmarshal(raw, &request) != nil {
 			return nil, sdk.NewInvalidParams("invalid session update")
@@ -74,4 +77,11 @@ func (c *client) elicit(ctx context.Context, raw json.RawMessage) (interaction.Q
 		return interaction.QuestionAnswer{Action: "cancel"}, nil
 	}
 	return answer, nil
+}
+
+func usageRequestError(err error) *sdk.RequestError {
+	if err != nil {
+		return sdk.NewInvalidParams("usage persistence unavailable")
+	}
+	return nil
 }

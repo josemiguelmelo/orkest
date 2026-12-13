@@ -203,6 +203,53 @@ type RunArtifactInput struct {
 	RevisionID string `json:"revision_id"`
 }
 
+type RuntimeUsageBaseline struct {
+	WorkspaceID     string `json:"workspace_id"`
+	TaskID          string `json:"task_id"`
+	TaskSessionID   string `json:"task_session_id"`
+	Source          string `json:"source"`
+	NativeSessionID string `json:"native_session_id"`
+	AccountingScope string `json:"accounting_scope"`
+	Epoch           string `json:"epoch"`
+	ObservationID   int64  `json:"observation_id"`
+	Payload         []byte `json:"payload"`
+}
+
+type RuntimeUsageLedger struct {
+	ObservationID int64       `json:"observation_id"`
+	RunID         pgtype.Text `json:"run_id"`
+	Normalized    []byte      `json:"normalized"`
+	Valuations    []byte      `json:"valuations"`
+	Coverage      string      `json:"coverage"`
+	Reason        string      `json:"reason"`
+}
+
+type RuntimeUsageObservation struct {
+	ID                int64              `json:"id"`
+	OrganizationID    string             `json:"organization_id"`
+	WorkspaceID       string             `json:"workspace_id"`
+	TaskID            string             `json:"task_id"`
+	TaskSessionID     string             `json:"task_session_id"`
+	Source            string             `json:"source"`
+	NativeSessionID   string             `json:"native_session_id"`
+	AccountingScope   string             `json:"accounting_scope"`
+	Epoch             string             `json:"epoch"`
+	ObservationID     string             `json:"observation_id"`
+	Revision          int64              `json:"revision"`
+	TransportRunID    string             `json:"transport_run_id"`
+	TransportSequence int64              `json:"transport_sequence"`
+	Payload           []byte             `json:"payload"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type RuntimeUsageValuationHistory struct {
+	ID            int64              `json:"id"`
+	ObservationID int64              `json:"observation_id"`
+	Normalized    []byte             `json:"normalized"`
+	Valuations    []byte             `json:"valuations"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type ScheduledJob struct {
 	ID           string             `json:"id"`
 	WorkspaceID  string             `json:"workspace_id"`
@@ -341,6 +388,18 @@ type TaskRepository struct {
 	WorkspaceID  string `json:"workspace_id"`
 	TaskID       string `json:"task_id"`
 	RepositoryID string `json:"repository_id"`
+}
+
+type TaskRunCostAttribution struct {
+	RunID            string `json:"run_id"`
+	OrganizationID   string `json:"organization_id"`
+	WorkspaceID      string `json:"workspace_id"`
+	TaskID           string `json:"task_id"`
+	WorkflowID       string `json:"workflow_id"`
+	StageID          string `json:"stage_id"`
+	StageVersion     int64  `json:"stage_version"`
+	StageName        string `json:"stage_name"`
+	InitialCommandID string `json:"initial_command_id"`
 }
 
 type TaskStageHistory struct {

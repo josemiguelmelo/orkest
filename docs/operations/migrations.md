@@ -20,6 +20,7 @@ Documented hazards below; SQL is the complete inventory.
 | [Artifacts](#artifacts) | 0037 |
 | [Workflow delivery claims](#workflow-delivery-claims) | 0038 |
 | [Workspace host volumes](#workspace-host-volumes) | 0040 |
+| [Runtime usage and costs](#runtime-usage-and-costs) | 0057 |
 
 ## Earlier schemas and repository links
 
@@ -159,3 +160,26 @@ history are preserved. Internal success/completion movement rules still require
 a different target. Constraint replacement validates existing rows and takes a
 table lock; apply it with ingestion stopped. Rollback refuses existing same-stage
 integration rules: remove them or select different targets before rolling back.
+
+## Runtime usage and costs
+
+- **0057:** adds run-start attribution, raw usage revisions, a normalized ledger,
+  session/source baselines and immutable valuation history. Existing tasks, native
+  sessions, credentials and working trees are preserved. Historical stage values
+  backfilled by migration 0035 do not establish truthful cost attribution; no cost
+  history is manufactured for those runs.
+- Upgrade the platform before agentctl workers. An older platform can accept new
+  activity while omitting its accounting effects; a cursor advanced by that binary
+  does not establish a complete usage history. Old workers can continue with usage
+  unavailable. Existing workflow-delivery upgrade restrictions still apply.
+- New ingestion commits activity, ledger/baseline/valuation effects and the cursor
+  in one transaction. Retry only the same delivery identity; missing heartbeats or
+  accounting data never authorize restarting a model request.
+- Rollback is destructive: it removes captured usage, baseline, attribution and
+  valuation history. Export/back up this evidence and stop accounting ingestion
+  before explicitly applying the down migration. Rollback does not stop agents,
+  release execution ownership, change models, or delete their working files.
+- Price catalogs are append-only application assets. Preserve versions referenced
+  by saved valuations, including when rebuilding corrected usage intervals.
+
+See [accounting and mixed-version rules](../development/runtime-costs.md).

@@ -2,16 +2,30 @@ package runtimehost
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
+	"time"
+
+	configmodel "github.com/josemiguelmelo/orkest/internal/agentctl/config/model"
 
 	"github.com/josemiguelmelo/orkest/internal/agentctl/interaction"
 	agentruntime "github.com/josemiguelmelo/orkest/internal/agentctl/runtime"
 )
 
 type sessionCallbacks struct {
+	usageQualifier agentruntime.UsageProfile
+	usageSink      func(interaction.UsageObservation) error
+	usageConfig    configmodel.RuntimeConfig
+	usageVersion   string
+	usageRestoring bool
+	usageReplay    bool
+	usageCommandID string
+	usageAttempt   string
+
 	mu             sync.Mutex
 	secrets        []string
 	observer       *agentruntime.PromptObserver
@@ -139,6 +153,7 @@ func (c *sessionCallbacks) beginReplay(sessionID string, coverageVerified bool) 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.replay = newHistoryCollector(sessionID, coverageVerified)
+	c.usageReplay = true
 }
 
 // finishReplay seals the evidence after LoadSession has delivered its replay.
@@ -146,6 +161,7 @@ func (c *sessionCallbacks) beginReplay(sessionID string, coverageVerified bool) 
 func (c *sessionCallbacks) finishReplay() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.usageReplay = false
 	if c.replay != nil {
 		c.replay.Add(agentruntime.HistoryObservation{Kind: agentruntime.HistoryReplayDone})
 	}
@@ -178,4 +194,42 @@ func (c *sessionCallbacks) hasObserverFailure() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.observerFailed
+}
+
+// Usage deliberately bypasses prompt observers: restoration and delayed native
+// reports must survive even when no prompt is currently attached.
+func (c *sessionCallbacks) Usage(observation interaction.UsageObservation) error {
+	c.mu.Lock()
+	sink, config, version := c.usageSink, c.usageConfig, c.usageVersion
+	replay, restored, commandID := c.usageReplay, c.usageRestoring, c.usageCommandID
+	qualifier := c.usageQualifier
+	attempt := c.usageAttempt
+	c.mu.Unlock()
+	if sink == nil {
+		return nil
+	}
+	observation.Runtime = string(config.Runtime)
+	observation.RuntimeVersion = version
+	if observation.Model != "" {
+		observation.Provider = config.Model.Provider
+	}
+	if qualifier != nil {
+		qualifier.QualifyUsage(&observation)
+	}
+	observation.Replay = replay
+	if observation.ObservedAt.IsZero() {
+		observation.ObservedAt = time.Now().UTC()
+	}
+	// A response is correlated by the serial native prompt call. Session-wide
+	// reports have no precise run origin after restoration and remain unattributed.
+	if observation.Scope == "request" && commandID != "" && !replay {
+		observation.OriginRunID = config.RunID
+		observation.OriginCommandID = commandID
+		identity, _ := json.Marshal([]string{config.RunID, commandID, attempt, observation.ObservationID})
+		observation.ObservationID = fmt.Sprintf("%x", sha256.Sum256(identity))
+	} else if observation.Scope == "session" && !restored && !replay {
+		observation.OriginRunID = config.RunID
+		observation.BaselineKnown = true
+	}
+	return sink(observation)
 }

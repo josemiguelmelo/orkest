@@ -40,6 +40,63 @@ tags:
   - name: ScheduledJobs
     description: Repeatable agent jobs independent of task workflows.
 paths:
+  /api/organizations/{orgID}/workspaces/{workspaceID}/tasks/{taskID}/costs/runs/{runID}/observations:
+    parameters:
+      - {name: orgID, in: path, required: true, schema: {type: string}}
+      - {name: workspaceID, in: path, required: true, schema: {type: string}}
+      - {name: taskID, in: path, required: true, schema: {type: string}}
+      - {name: runID, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [Tasks]
+      operationId: listTaskCostObservations
+      description: Paginated normalized evidence and exact valuation provenance for a scoped task run.
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      parameters:
+        - {name: after, in: query, schema: {type: string, maxLength: 2048}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+      responses:
+        "200": {description: Observation page, content: {application/json: {schema: {$ref: "#/components/schemas/TaskCostObservationPage"}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalServerError"}
+  /api/organizations/{orgID}/workspaces/{workspaceID}/tasks/{taskID}/costs:
+    parameters:
+      - {name: orgID, in: path, required: true, schema: {type: string}}
+      - {name: workspaceID, in: path, required: true, schema: {type: string}}
+      - {name: taskID, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [Tasks]
+      operationId: getTaskCosts
+      description: Known model usage valuations grouped by starting workflow stage and visit. Reported and estimated amounts are alternative valuations and must never be added together. Missing amounts are unavailable, not zero. Viewers may read.
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      responses:
+        "200": {description: Task cost summary, content: {application/json: {schema: {$ref: "#/components/schemas/TaskCostSummary"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalServerError"}
+  /api/organizations/{orgID}/workspaces/{workspaceID}/tasks/{taskID}/costs/runs:
+    parameters:
+      - {name: orgID, in: path, required: true, schema: {type: string}}
+      - {name: workspaceID, in: path, required: true, schema: {type: string}}
+      - {name: taskID, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [Tasks]
+      operationId: listTaskCostRuns
+      description: Bounded cost detail in stable run order. All amounts use exact decimal strings; unlike units and alternative valuations are separate.
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      parameters:
+        - {name: after, in: query, schema: {type: string, maxLength: 2048}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+      responses:
+        "200": {description: Run cost page, content: {application/json: {schema: {$ref: "#/components/schemas/TaskCostRunPage"}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalServerError"}
   /api/organizations/{orgID}/workspaces/{workspaceID}/tasks/{taskID}/editor:
     parameters:
       - {name: orgID, in: path, required: true, schema: {type: string}}
@@ -2498,6 +2555,109 @@ components:
           schema:
             $ref: "#/components/schemas/Error"
   schemas:
+    TaskCostAmount:
+      type: object
+      required: [amount, unit, source]
+      properties:
+        amount: {type: string, pattern: '^-?[0-9]+(\.[0-9]+)?$', description: Exact decimal. No binary floating-point conversion is required.}
+        unit: {type: string, description: Currency code or nonmonetary unit such as credits. Unlike units are never added.}
+        source: {type: string, enum: [reported, estimated], description: Alternative valuations of the same usage; never add reported and estimated totals.}
+    TaskCostSummary:
+      type: object
+      required: [totals, stages, unattributed, coverage, provisional, runCount, truncated]
+      properties:
+        totals: {type: array, items: {$ref: '#/components/schemas/TaskCostAmount'}}
+        stages: {type: array, items: {$ref: '#/components/schemas/TaskCostStage'}}
+        unattributed: {type: array, items: {$ref: '#/components/schemas/TaskCostAmount'}}
+        coverage: {type: string}
+        provisional: {type: boolean}
+        runCount: {type: integer, format: int64}
+        truncated: {type: boolean, description: Visit breakdown includes at most 1000 runs in stable ID order. Task and stage totals include all known runs. Paginate run details to inspect all work.}
+    TaskCostStage:
+      type: object
+      required: [workflowId, stageId, name, totals, visits, coverage]
+      properties:
+        workflowId: {type: string}
+        stageId: {type: string}
+        name: {type: string}
+        totals: {type: array, items: {$ref: '#/components/schemas/TaskCostAmount'}}
+        visits: {type: array, items: {$ref: '#/components/schemas/TaskCostVisit'}}
+        coverage: {type: string}
+    TaskCostVisit:
+      type: object
+      required: [stageVersion, name, totals, runCount, coverage]
+      properties:
+        stageVersion: {type: integer, format: int64}
+        name: {type: string}
+        totals: {type: array, items: {$ref: '#/components/schemas/TaskCostAmount'}}
+        runCount: {type: integer, format: int64}
+        coverage: {type: string}
+    TaskCostTokens:
+      type: object
+      description: Native billable categories where known. Categories may overlap according to source semantics and must not be added without qualification.
+      properties:
+        input: {type: integer, format: int64}
+        output: {type: integer, format: int64}
+        cacheRead: {type: integer, format: int64}
+        cacheWrite: {type: integer, format: int64}
+        reasoning: {type: integer, format: int64}
+    TaskCostRun:
+      type: object
+      required: [runId, taskSessionId, stageVersion, attribution, totals, coverage, provisional, createdAt]
+      properties:
+        runId: {type: string}
+        taskSessionId: {type: string}
+        workflowId: {type: string}
+        stageId: {type: string}
+        stageVersion: {type: integer, format: int64}
+        stageName: {type: string}
+        attribution: {type: string}
+        runtime: {type: string}
+        provider: {type: string}
+        model: {type: string}
+        tokens: {$ref: '#/components/schemas/TaskCostTokens'}
+        totals: {type: array, items: {$ref: '#/components/schemas/TaskCostAmount'}}
+        coverage: {type: string}
+        provisional: {type: boolean}
+        createdAt: {type: string, format: date-time}
+    TaskCostRunPage:
+      type: object
+      required: [runs]
+      properties:
+        runs: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/TaskCostRun'}}
+        nextCursor: {type: string}
+    TaskCostValuation:
+      type: object
+      required: [source, coverage]
+      properties:
+        source: {type: string}
+        amount: {type: string}
+        unit: {type: string}
+        rateVersion: {type: string}
+        effectiveDate: {type: string}
+        reference: {type: string}
+        inputs: {type: object, additionalProperties: true}
+        coverage: {type: string}
+        reason: {type: string}
+    TaskCostObservation:
+      type: object
+      required: [id, source, observationId, revision, payload, valuations, coverage]
+      properties:
+        id: {type: integer, format: int64}
+        runId: {type: string}
+        source: {type: string}
+        observationId: {type: string}
+        revision: {type: integer, format: int64}
+        payload: {type: object, additionalProperties: true, description: Normalized usage evidence; excludes prompts and credentials.}
+        valuations: {type: array, items: {$ref: '#/components/schemas/TaskCostValuation'}}
+        coverage: {type: string}
+        reason: {type: string}
+    TaskCostObservationPage:
+      type: object
+      required: [observations]
+      properties:
+        observations: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/TaskCostObservation'}}
+        nextCursor: {type: string}
     PlatformAdminOverview:
       type: object
       required: [enabledUsers, organizations, workspaces, runsLast30Days]

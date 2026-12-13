@@ -24,6 +24,7 @@ import (
 	"github.com/josemiguelmelo/orkest/internal/server/skill"
 	skillmodel "github.com/josemiguelmelo/orkest/internal/server/skill/model"
 	"github.com/josemiguelmelo/orkest/internal/server/task"
+	"github.com/josemiguelmelo/orkest/internal/server/taskcost"
 	"github.com/josemiguelmelo/orkest/internal/server/taskintegration"
 	"github.com/josemiguelmelo/orkest/internal/server/workflow"
 	"github.com/josemiguelmelo/orkest/internal/server/workflowautomation"
@@ -45,6 +46,7 @@ type RouterDependencies struct {
 	Agents            *agent.AgentDefinitionUseCase
 	CodeRepositories  *coderepository.CodeRepositoryService
 	Tasks             *task.TaskService
+	TaskCosts         *taskcost.TaskCostService
 	Integrations      *taskintegration.TaskIntegrationService
 	StageIntegrations *workflowstageintegration.WorkflowStageIntegrationService
 	MCPServers        *mcpserver.MCPServerService
@@ -156,6 +158,9 @@ func NewRouter(ctx context.Context, deps RouterDependencies) (*chi.Mux, error) {
 			artifactAPI{service: deps.Artifacts}.routes(api)
 			workflowAPI{service: deps.Workflows}.routes(api)
 			taskRunAPI{tasks: deps.Tasks, launches: deps.Launches}.routes(api)
+			if deps.TaskCosts != nil {
+				taskCostAPI{tasks: deps.Tasks, service: deps.TaskCosts}.routes(api)
+			}
 			directChatAPI{chats: deps.DirectChats, agents: deps.Agents, workspaces: deps.Workspaces}.routes(api)
 			taskIntegrationAPI{service: deps.Integrations}.routes(api)
 			scheduledJobAPI{service: deps.ScheduledJobs, launches: deps.Launches, dispatcher: deps.JobDispatcher}.routes(api)

@@ -1,6 +1,8 @@
 package run
 
 import (
+	"strconv"
+
 	"github.com/josemiguelmelo/orkest/internal/agentctl/interaction"
 	runmodel "github.com/josemiguelmelo/orkest/internal/agentctl/run/model"
 )
@@ -44,6 +46,7 @@ func (c *conversation) startNextUnderTurnAndEventLocks() error {
 	if !usesTaskSession {
 		c.state.beginCommand(next.ID)
 	}
+	next.UsageAttempt = strconv.FormatUint(c.state.commands[next.ID].deliverySequence, 10)
 	c.executionState = runmodel.StateRunning
 	c.work.Add(1)
 	go c.runPrompt(c.session, next)

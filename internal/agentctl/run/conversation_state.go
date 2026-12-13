@@ -8,8 +8,9 @@ import (
 )
 
 type commandRecord struct {
-	contentHash [sha256.Size]byte
-	state       interaction.CommandState
+	contentHash      [sha256.Size]byte
+	deliverySequence uint64
+	state            interaction.CommandState
 }
 
 // conversationState is the durable state machine. Live commits and restoration
@@ -45,7 +46,7 @@ func (c *conversationState) apply(event interaction.Event) {
 	}
 	switch event.Type {
 	case interaction.EventPromptAccepted:
-		c.commands[event.CommandID] = commandRecord{contentHash: sha256.Sum256([]byte(event.Text)), state: interaction.CommandQueued}
+		c.commands[event.CommandID] = commandRecord{contentHash: sha256.Sum256([]byte(event.Text)), state: interaction.CommandQueued, deliverySequence: event.Sequence}
 		c.queue = append(c.queue, interaction.Command{ID: event.CommandID, Text: event.Text})
 	case interaction.EventPromptContinued:
 		if c.activeCommandID == event.CommandID {
@@ -54,6 +55,9 @@ func (c *conversationState) apply(event interaction.Event) {
 		c.setCommandState(event.CommandID, interaction.CommandQueued)
 		c.queue = append([]interaction.Command{{ID: event.CommandID, Text: event.Text}}, c.queue...)
 	case interaction.EventPromptStarted:
+		record := c.commands[event.CommandID]
+		record.deliverySequence = event.Sequence
+		c.commands[event.CommandID] = record
 		c.beginCommand(event.CommandID)
 	case interaction.EventPromptCompleted, interaction.EventPromptFailed, interaction.EventPromptInterrupted:
 		commandState := interaction.CommandCompleted
