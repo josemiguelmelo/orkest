@@ -140,12 +140,20 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 		t.Fatalf("reentry merged visits: %+v", dev)
 	}
 	// A corrected older sample reallocates neighboring intervals without rebilling the session.
+	var firstVersion string
+	if err = db.pool.QueryRow(ctx, `SELECT xmin::text FROM runtime_usage_ledger WHERE run_id=$1`, config.RunID).Scan(&firstVersion); err != nil {
+		t.Fatal(err)
+	}
 	second.Sequence = 2
 	second.Payload.Sequence = 2
 	second.Payload.Usage.Revision = 1
 	second.Payload.Usage.Amount = "0.65"
 	if err = repo.SaveEvent(ctx, second); err != nil {
 		t.Fatal(err)
+	}
+	var unchangedVersion string
+	if err = db.pool.QueryRow(ctx, `SELECT xmin::text FROM runtime_usage_ledger WHERE run_id=$1`, config.RunID).Scan(&unchangedVersion); err != nil || unchangedVersion != firstVersion {
+		t.Fatal("correction rewrote an unaffected interval", firstVersion, unchangedVersion, err)
 	}
 	summary, err = costs.Summary(ctx, scope)
 	if err != nil || summary.Totals[0].Amount != "0.9" {
@@ -271,5 +279,47 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 	summary, err = costs.Summary(ctx, scope)
 	if err != nil || len(summary.Totals) != 1 || summary.Totals[0].Amount != "11.56" || summary.Coverage != "partial" {
 		t.Fatal("conflicting native positions inflated ledger", summary, err)
+	}
+	// Independent request deltas must neither rebuild nor update earlier ledger
+	// rows. xmin detects UPDATEs as well as DELETE/reinsert rebuilds.
+	firstDelta := event(thirdConfig.RunID, 10, 1, "0.01")
+	firstDelta.Payload.Usage.Source = "incremental-deltas"
+	firstDelta.Payload.Usage.Semantics = "delta"
+	firstDelta.Payload.Usage.ObservationID = next()
+	if err = repo.SaveEvent(ctx, firstDelta); err != nil {
+		t.Fatal(err)
+	}
+	version := func(identity string) string {
+		t.Helper()
+		var value string
+		if e := db.pool.QueryRow(ctx, `SELECT l.xmin::text FROM runtime_usage_ledger l JOIN runtime_usage_observations o ON o.id=l.observation_id WHERE o.workspace_id=$1 AND o.source='incremental-deltas' AND o.observation_id=$2`, workspace, identity).Scan(&value); e != nil {
+			t.Fatal(e)
+		}
+		return value
+	}
+	initialVersion := version(firstDelta.Payload.Usage.ObservationID)
+	var neighbor string
+	for i := range 20 {
+		value := event(thirdConfig.RunID, uint64(11+i), int64(i+2), "0.01")
+		value.Payload.Usage.Source = "incremental-deltas"
+		value.Payload.Usage.Semantics = "delta"
+		value.Payload.Usage.ObservationID = next()
+		neighbor = value.Payload.Usage.ObservationID
+		if err = repo.SaveEvent(ctx, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if version(firstDelta.Payload.Usage.ObservationID) != initialVersion {
+		t.Fatal("request deltas rewrote unrelated source history")
+	}
+	neighborVersion := version(neighbor)
+	firstDelta.Sequence, firstDelta.Payload.Sequence = 31, 31
+	firstDelta.Payload.Usage.Revision++
+	firstDelta.Payload.Usage.Amount = "0.02"
+	if err = repo.SaveEvent(ctx, firstDelta); err != nil {
+		t.Fatal(err)
+	}
+	if version(neighbor) != neighborVersion {
+		t.Fatal("request correction rewrote unrelated delta")
 	}
 }

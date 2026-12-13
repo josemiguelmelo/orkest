@@ -174,6 +174,34 @@ Persist valuation version, exact inputs, reference, effective date and coverage
 alongside the raw observation. Reads do not reprice history. Corrections use the
 original rate version; an unavailable historical version must fail visibly.
 
+## Accounting ownership and incremental ingestion
+
+`internal/server/taskcost` owns normalization, attribution coverage, exact amount
+aggregation, run projection and historical valuation decisions. PostgreSQL owns
+scoped evidence reads, locks, row mapping and atomic persistence with the activity
+cursor. Domain planners consume typed observations and return changed projections;
+they do not depend on sqlc or PostgreSQL types.
+
+Independent request deltas read only their own observation revisions, projection
+and valuation history. Cumulative observations (including corrections from
+cumulative to delta) inspect the latest source evidence to preserve reset,
+unknown-baseline and conflicting-order behavior. Normalization is performed once;
+the planner compares against existing projections and writes only changed
+intervals. A correction can therefore repair a neighboring interval without
+rewriting unrelated history. Unchanged projections are not repriced.
+
+Historical valuation lookups are restricted to changed native observation IDs
+and indexed by identity in memory. Origin validation is batched. There is no
+source-wide ledger deletion or nested scan over unrelated valuation histories.
+Cumulative context inspection still scales with source history; this change
+deliberately preserves the conservative normalization rules rather than assuming
+that only a previous counter can establish every reset or ordering correction.
+
+Exact-input comparisons serialize typed observations directly. They never decode
+integer token counts through `float64`, including when comparing restored JSON
+history. Existing raw evidence, session configuration and catalog versions retain
+their formats; no migration or runtime/model change is required.
+
 ## Qualification
 
 Deterministic fixtures must cover exact decimal decoding, absent versus zero
@@ -285,3 +313,22 @@ Verification on 2026-12-08:
 | #124 | Authenticated summary/run/observation reads, mixed-unit reconciliation, historical labels, unknown attribution and pagination |
 | #125 | Loading/empty/error/active/unattributed states, viewer restrictions, API-backed desktop/mobile cost drill-down |
 | #126 | Connected deterministic recovery/API/UI gate passes; credentialed runtime qualification remains pending |
+
+### Review-fix verification — 2026-12-13
+
+- `make check` passed, including required lint and all 120 frontend tests. The
+  workspace retains the separately excluded scheduled-job test corrections noted
+  in the PR verification record.
+- PostgreSQL repositories and task-cost domain tests passed with `-race` against
+  the dedicated PostgreSQL instance. Row-version assertions verify that new
+  request deltas and corrections leave unrelated ledger rows untouched.
+- Domain regressions cover a corrected cumulative interval changing from
+  9,007,199,254,740,992 to 9,007,199,254,740,993 tokens after typed JSON restoration,
+  preserving its original pricing version while recalculating the exact amount.
+  A 1,000-observation case verifies that an ordinary middle correction changes
+  only itself and its affected successor.
+- `ORKEST_COST_BROWSER=1 make test-task-cost-accounting` passed with race
+  detection, including restored sessions, repeated ingestion, historical pricing
+  corrections, mixed-unit API summaries and desktop/mobile Chromium.
+- `make sqlc` regenerated queries. Live provider qualification remains unverified
+  for the previously documented missing explicit runtime/model/credential setup.

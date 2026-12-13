@@ -430,23 +430,26 @@ func (q *Queries) CostVisitRows(ctx context.Context, arg CostVisitRowsParams) ([
 	return items, nil
 }
 
-const deleteRuntimeUsageSourceLedger = `-- name: DeleteRuntimeUsageSourceLedger :exec
+const deleteSupersededRuntimeUsageLedger = `-- name: DeleteSupersededRuntimeUsageLedger :exec
 DELETE FROM runtime_usage_ledger l USING runtime_usage_observations o
 WHERE l.observation_id=o.id AND o.workspace_id=$1 AND o.task_id=$2 AND o.task_session_id=$3 AND o.source=$4 AND o.native_session_id=$5 AND o.accounting_scope=$6 AND o.epoch=$7
+AND o.observation_id=$8::text AND o.id<>$9::bigint
 `
 
-type DeleteRuntimeUsageSourceLedgerParams struct {
-	WorkspaceID     string `json:"workspace_id"`
-	TaskID          string `json:"task_id"`
-	TaskSessionID   string `json:"task_session_id"`
-	Source          string `json:"source"`
-	NativeSessionID string `json:"native_session_id"`
-	AccountingScope string `json:"accounting_scope"`
-	Epoch           string `json:"epoch"`
+type DeleteSupersededRuntimeUsageLedgerParams struct {
+	WorkspaceID         string `json:"workspace_id"`
+	TaskID              string `json:"task_id"`
+	TaskSessionID       string `json:"task_session_id"`
+	Source              string `json:"source"`
+	NativeSessionID     string `json:"native_session_id"`
+	AccountingScope     string `json:"accounting_scope"`
+	Epoch               string `json:"epoch"`
+	NativeObservationID string `json:"native_observation_id"`
+	KeepID              int64  `json:"keep_id"`
 }
 
-func (q *Queries) DeleteRuntimeUsageSourceLedger(ctx context.Context, arg DeleteRuntimeUsageSourceLedgerParams) error {
-	_, err := q.db.Exec(ctx, deleteRuntimeUsageSourceLedger,
+func (q *Queries) DeleteSupersededRuntimeUsageLedger(ctx context.Context, arg DeleteSupersededRuntimeUsageLedgerParams) error {
+	_, err := q.db.Exec(ctx, deleteSupersededRuntimeUsageLedger,
 		arg.WorkspaceID,
 		arg.TaskID,
 		arg.TaskSessionID,
@@ -454,6 +457,8 @@ func (q *Queries) DeleteRuntimeUsageSourceLedger(ctx context.Context, arg Delete
 		arg.NativeSessionID,
 		arg.AccountingScope,
 		arg.Epoch,
+		arg.NativeObservationID,
+		arg.KeepID,
 	)
 	return err
 }
@@ -539,6 +544,157 @@ func (q *Queries) LockUsageSession(ctx context.Context, arg LockUsageSessionPara
 	return id, err
 }
 
+const runtimeUsageObservationRevisions = `-- name: RuntimeUsageObservationRevisions :many
+SELECT id,payload FROM runtime_usage_observations
+WHERE workspace_id=$1 AND task_id=$2 AND task_session_id=$3 AND source=$4 AND native_session_id=$5 AND accounting_scope=$6 AND epoch=$7 AND observation_id=$8
+ORDER BY revision DESC
+`
+
+type RuntimeUsageObservationRevisionsParams struct {
+	WorkspaceID     string `json:"workspace_id"`
+	TaskID          string `json:"task_id"`
+	TaskSessionID   string `json:"task_session_id"`
+	Source          string `json:"source"`
+	NativeSessionID string `json:"native_session_id"`
+	AccountingScope string `json:"accounting_scope"`
+	Epoch           string `json:"epoch"`
+	ObservationID   string `json:"observation_id"`
+}
+
+type RuntimeUsageObservationRevisionsRow struct {
+	ID      int64  `json:"id"`
+	Payload []byte `json:"payload"`
+}
+
+func (q *Queries) RuntimeUsageObservationRevisions(ctx context.Context, arg RuntimeUsageObservationRevisionsParams) ([]RuntimeUsageObservationRevisionsRow, error) {
+	rows, err := q.db.Query(ctx, runtimeUsageObservationRevisions,
+		arg.WorkspaceID,
+		arg.TaskID,
+		arg.TaskSessionID,
+		arg.Source,
+		arg.NativeSessionID,
+		arg.AccountingScope,
+		arg.Epoch,
+		arg.ObservationID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RuntimeUsageObservationRevisionsRow
+	for rows.Next() {
+		var i RuntimeUsageObservationRevisionsRow
+		if err := rows.Scan(&i.ID, &i.Payload); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const runtimeUsageOrigins = `-- name: RuntimeUsageOrigins :many
+SELECT run_id FROM agent_launches
+WHERE organization_id=$1 AND workspace_id=$2 AND task_id=$3 AND task_session_id=$4 AND run_id=ANY($5::text[])
+`
+
+type RuntimeUsageOriginsParams struct {
+	OrganizationID string      `json:"organization_id"`
+	WorkspaceID    string      `json:"workspace_id"`
+	TaskID         string      `json:"task_id"`
+	TaskSessionID  pgtype.Text `json:"task_session_id"`
+	RunIds         []string    `json:"run_ids"`
+}
+
+func (q *Queries) RuntimeUsageOrigins(ctx context.Context, arg RuntimeUsageOriginsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, runtimeUsageOrigins,
+		arg.OrganizationID,
+		arg.WorkspaceID,
+		arg.TaskID,
+		arg.TaskSessionID,
+		arg.RunIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var run_id string
+		if err := rows.Scan(&run_id); err != nil {
+			return nil, err
+		}
+		items = append(items, run_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const runtimeUsageProjections = `-- name: RuntimeUsageProjections :many
+SELECT l.observation_id,l.run_id,l.normalized,l.coverage,l.reason
+FROM runtime_usage_ledger l JOIN runtime_usage_observations o ON o.id=l.observation_id
+WHERE o.workspace_id=$1 AND o.task_id=$2 AND o.task_session_id=$3 AND o.source=$4 AND o.native_session_id=$5 AND o.accounting_scope=$6 AND o.epoch=$7
+AND o.observation_id=ANY($8::text[])
+`
+
+type RuntimeUsageProjectionsParams struct {
+	WorkspaceID     string   `json:"workspace_id"`
+	TaskID          string   `json:"task_id"`
+	TaskSessionID   string   `json:"task_session_id"`
+	Source          string   `json:"source"`
+	NativeSessionID string   `json:"native_session_id"`
+	AccountingScope string   `json:"accounting_scope"`
+	Epoch           string   `json:"epoch"`
+	ObservationIds  []string `json:"observation_ids"`
+}
+
+type RuntimeUsageProjectionsRow struct {
+	ObservationID int64       `json:"observation_id"`
+	RunID         pgtype.Text `json:"run_id"`
+	Normalized    []byte      `json:"normalized"`
+	Coverage      string      `json:"coverage"`
+	Reason        string      `json:"reason"`
+}
+
+func (q *Queries) RuntimeUsageProjections(ctx context.Context, arg RuntimeUsageProjectionsParams) ([]RuntimeUsageProjectionsRow, error) {
+	rows, err := q.db.Query(ctx, runtimeUsageProjections,
+		arg.WorkspaceID,
+		arg.TaskID,
+		arg.TaskSessionID,
+		arg.Source,
+		arg.NativeSessionID,
+		arg.AccountingScope,
+		arg.Epoch,
+		arg.ObservationIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RuntimeUsageProjectionsRow
+	for rows.Next() {
+		var i RuntimeUsageProjectionsRow
+		if err := rows.Scan(
+			&i.ObservationID,
+			&i.RunID,
+			&i.Normalized,
+			&i.Coverage,
+			&i.Reason,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const runtimeUsageSourceObservations = `-- name: RuntimeUsageSourceObservations :many
 SELECT DISTINCT ON(observation_id) id,payload
 FROM runtime_usage_observations
@@ -591,17 +747,18 @@ func (q *Queries) RuntimeUsageSourceObservations(ctx context.Context, arg Runtim
 
 const runtimeUsageValuationHistory = `-- name: RuntimeUsageValuationHistory :many
 SELECT h.observation_id,h.normalized,h.valuations,o.observation_id AS native_observation_id FROM runtime_usage_valuation_history h JOIN runtime_usage_observations o ON o.id=h.observation_id
-WHERE o.workspace_id=$1 AND o.task_id=$2 AND o.task_session_id=$3 AND o.source=$4 AND o.native_session_id=$5 AND o.accounting_scope=$6 AND o.epoch=$7 ORDER BY h.id
+WHERE o.workspace_id=$1 AND o.task_id=$2 AND o.task_session_id=$3 AND o.source=$4 AND o.native_session_id=$5 AND o.accounting_scope=$6 AND o.epoch=$7 AND o.observation_id=ANY($8::text[]) ORDER BY h.id
 `
 
 type RuntimeUsageValuationHistoryParams struct {
-	WorkspaceID     string `json:"workspace_id"`
-	TaskID          string `json:"task_id"`
-	TaskSessionID   string `json:"task_session_id"`
-	Source          string `json:"source"`
-	NativeSessionID string `json:"native_session_id"`
-	AccountingScope string `json:"accounting_scope"`
-	Epoch           string `json:"epoch"`
+	WorkspaceID     string   `json:"workspace_id"`
+	TaskID          string   `json:"task_id"`
+	TaskSessionID   string   `json:"task_session_id"`
+	Source          string   `json:"source"`
+	NativeSessionID string   `json:"native_session_id"`
+	AccountingScope string   `json:"accounting_scope"`
+	Epoch           string   `json:"epoch"`
+	ObservationIds  []string `json:"observation_ids"`
 }
 
 type RuntimeUsageValuationHistoryRow struct {
@@ -620,6 +777,7 @@ func (q *Queries) RuntimeUsageValuationHistory(ctx context.Context, arg RuntimeU
 		arg.NativeSessionID,
 		arg.AccountingScope,
 		arg.Epoch,
+		arg.ObservationIds,
 	)
 	if err != nil {
 		return nil, err

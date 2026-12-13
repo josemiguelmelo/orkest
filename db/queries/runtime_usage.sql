@@ -18,9 +18,21 @@ FROM runtime_usage_observations
 WHERE workspace_id=$1 AND task_id=$2 AND task_session_id=$3 AND source=$4 AND native_session_id=$5 AND accounting_scope=$6 AND epoch=$7
 ORDER BY observation_id,revision DESC;
 
--- name: DeleteRuntimeUsageSourceLedger :exec
+-- name: RuntimeUsageObservationRevisions :many
+SELECT id,payload FROM runtime_usage_observations
+WHERE workspace_id=$1 AND task_id=$2 AND task_session_id=$3 AND source=$4 AND native_session_id=$5 AND accounting_scope=$6 AND epoch=$7 AND observation_id=$8
+ORDER BY revision DESC;
+
+-- name: RuntimeUsageProjections :many
+SELECT l.observation_id,l.run_id,l.normalized,l.coverage,l.reason
+FROM runtime_usage_ledger l JOIN runtime_usage_observations o ON o.id=l.observation_id
+WHERE o.workspace_id=$1 AND o.task_id=$2 AND o.task_session_id=$3 AND o.source=$4 AND o.native_session_id=$5 AND o.accounting_scope=$6 AND o.epoch=$7
+AND o.observation_id=ANY(sqlc.arg(observation_ids)::text[]);
+
+-- name: DeleteSupersededRuntimeUsageLedger :exec
 DELETE FROM runtime_usage_ledger l USING runtime_usage_observations o
-WHERE l.observation_id=o.id AND o.workspace_id=$1 AND o.task_id=$2 AND o.task_session_id=$3 AND o.source=$4 AND o.native_session_id=$5 AND o.accounting_scope=$6 AND o.epoch=$7;
+WHERE l.observation_id=o.id AND o.workspace_id=$1 AND o.task_id=$2 AND o.task_session_id=$3 AND o.source=$4 AND o.native_session_id=$5 AND o.accounting_scope=$6 AND o.epoch=$7
+AND o.observation_id=sqlc.arg(native_observation_id)::text AND o.id<>sqlc.arg(keep_id)::bigint;
 
 -- name: UpsertRuntimeUsageLedger :exec
 INSERT INTO runtime_usage_ledger(observation_id,run_id,normalized,valuations,coverage,reason)
@@ -35,6 +47,10 @@ DO UPDATE SET observation_id=EXCLUDED.observation_id,payload=EXCLUDED.payload;
 
 -- name: ValidateUsageOrigin :one
 SELECT EXISTS(SELECT 1 FROM agent_launches x WHERE x.organization_id=$1 AND x.workspace_id=$2 AND x.task_id=$3 AND task_session_id=$4 AND run_id=$5);
+
+-- name: RuntimeUsageOrigins :many
+SELECT run_id FROM agent_launches
+WHERE organization_id=$1 AND workspace_id=$2 AND task_id=$3 AND task_session_id=$4 AND run_id=ANY(sqlc.arg(run_ids)::text[]);
 
 -- name: CostRunRows :many
 SELECT l.run_id,l.task_session_id,l.status,l.created_at,a.workflow_id,a.stage_id,a.stage_version,a.stage_name,
@@ -67,7 +83,7 @@ ORDER BY o.id LIMIT sqlc.arg(max_rows);
 
 -- name: RuntimeUsageValuationHistory :many
 SELECT h.observation_id,h.normalized,h.valuations,o.observation_id AS native_observation_id FROM runtime_usage_valuation_history h JOIN runtime_usage_observations o ON o.id=h.observation_id
-WHERE o.workspace_id=$1 AND o.task_id=$2 AND o.task_session_id=$3 AND o.source=$4 AND o.native_session_id=$5 AND o.accounting_scope=$6 AND o.epoch=$7 ORDER BY h.id;
+WHERE o.workspace_id=$1 AND o.task_id=$2 AND o.task_session_id=$3 AND o.source=$4 AND o.native_session_id=$5 AND o.accounting_scope=$6 AND o.epoch=$7 AND o.observation_id=ANY(sqlc.arg(observation_ids)::text[]) ORDER BY h.id;
 
 -- name: InsertRuntimeUsageValuationHistory :exec
 INSERT INTO runtime_usage_valuation_history(observation_id,normalized,valuations) VALUES($1,$2,$3) ON CONFLICT(observation_id,normalized) DO NOTHING;
