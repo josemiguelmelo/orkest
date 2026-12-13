@@ -1,0 +1,13 @@
+apiVersion: v2
+name: orkest
+description: Orkest platform deployed with the Kubernetes agent executor
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+home: https://github.com/josemiguelmelo/orkest
+sources:
+  - https://github.com/josemiguelmelo/orkest
+keywords:
+  - orkest
+  - agents
+  - kubernetes

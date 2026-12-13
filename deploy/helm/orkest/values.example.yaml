@@ -1,0 +1,20 @@
+# Copy to apps/orkest/values.yaml in your ArgoCD configuration repository.
+imageTag: v1.0.0
+secretName: orkest-secrets
+
+oidc:
+  issuerURL: https://keycloak.example.com/realms/orkest
+  internalIssuerURL: http://keycloak.identity.svc.cluster.local/realms/orkest
+
+ingress:
+  host: orkest.example.com
+  tlsSecretName: orkest-tls
+  className: nginx
+
+storage:
+  storageClassName: shared-rwx
+  size: 100Gi
+
+# Add only provider credentials needed by enabled runtimes.
+providerEnv:
+  - ANTHROPIC_API_KEY

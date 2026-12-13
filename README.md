@@ -39,7 +39,7 @@ continuation, approvals, MCP, and interrupted-tool recovery for each runtime. Se
 - Python 3 for runtime-boundary checks and selected tooling.
 
 - Docker agents need Engine socket access; Local needs pinned host runtime/dependencies.
-- Kubernetes prerequisites and current limits are in the [executor reference](docs/reference/executors/kubernetes.md).
+- Kubernetes prerequisites and current limits are in the [executor reference](docs/reference/executors/kubernetes.md); deployment via Helm/ArgoCD is in the [deployment guide](docs/operations/helm.md).
 
 ## Run locally
 
