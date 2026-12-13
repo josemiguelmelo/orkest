@@ -20,7 +20,7 @@ Documented hazards below; SQL is the complete inventory.
 | [Artifacts](#artifacts) | 0037 |
 | [Workflow delivery claims](#workflow-delivery-claims) | 0038 |
 | [Workspace host volumes](#workspace-host-volumes) | 0040 |
-| [Runtime usage and costs](#runtime-usage-and-costs) | 0057 |
+| [Runtime usage and costs](#runtime-usage-and-costs) | 0057–0058 |
 
 ## Earlier schemas and repository links
 
@@ -172,13 +172,17 @@ integration rules: remove them or select different targets before rolling back.
   activity while omitting its accounting effects; a cursor advanced by that binary
   does not establish a complete usage history. Old workers can continue with usage
   unavailable. Existing workflow-delivery upgrade restrictions still apply.
-- New ingestion commits activity, ledger/baseline/valuation effects and the cursor
-  in one transaction. Retry only the same delivery identity; missing heartbeats or
-  accounting data never authorize restarting a model request.
-- Rollback is destructive: it removes captured usage, baseline, attribution and
-  valuation history. Export/back up this evidence and stop accounting ingestion
-  before explicitly applying the down migration. Rollback does not stop agents,
-  release execution ownership, change models, or delete their working files.
+- **0058:** adds the durable accounting queue, cumulative checkpoints and task
+  history indexes. The platform commits jobs with activity and the cursor, then
+  projects ledger, baseline and valuation effects separately. Drain all old
+  platform replicas before relying on queue isolation. Retrying an accounting job
+  uses the same durable activity event.
+- Before rolling back 0058, stop accounting ingestion and drain the queue. Back
+  up pending and failed jobs for reconciliation. The down migration removes the
+  queue and checkpoints, and retains raw activity and posted accounting. An old
+  binary starts from the saved cursor, so it cannot automatically account for
+  work that was still queued. Rolling back 0057 also removes captured usage,
+  attribution and valuation history.
 - Price catalogs are append-only application assets. Preserve versions referenced
   by saved valuations, including when rebuilding corrected usage intervals.
 

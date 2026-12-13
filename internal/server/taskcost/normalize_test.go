@@ -1,6 +1,7 @@
 package taskcost
 
 import (
+	"reflect"
 	"testing"
 
 	runmodel "github.com/josemiguelmelo/orkest/internal/server/orchestration/model"
@@ -98,5 +99,62 @@ func TestNormalizeUsageConflictingNativePositionsNeverInflateTotals(t *testing.T
 	got = NormalizeUsage(values)
 	if got[3].Normalized.Amount != "" || got[3].Reason != "baseline_unknown" {
 		t.Fatalf("invented baseline after conflicting first position: %+v", got)
+	}
+}
+
+func TestUsageCheckpointMatchesFullNormalization(t *testing.T) {
+	positions := []int64{1, 2, 4, 5}
+	records := make([]UsageObservationRecord, len(positions))
+	for i := range positions {
+		records[i] = UsageObservationRecord{
+			ID: int64(i + 1),
+			Value: runmodel.UsageObservation{
+				SourceSequence: &positions[i], Semantics: "cumulative", BaselineKnown: true,
+				Completeness: "complete", Amount: []string{"1.5", "2.5", "7", "8"}[i], Unit: "USD",
+			},
+		}
+	}
+	var incremental []NormalizedUsage
+	var checkpoint UsageCheckpoint
+	for _, record := range records {
+		if !checkpoint.CanAppend(record.Value) {
+			t.Fatalf("ordered sample unexpectedly required history: %+v", record)
+		}
+		var rows []NormalizedUsage
+		rows, checkpoint = normalizeUsage([]UsageObservationRecord{record}, checkpoint)
+		incremental = append(incremental, rows...)
+	}
+	if full := NormalizeUsage(records); !reflect.DeepEqual(incremental, full) {
+		t.Fatalf("incremental=%+v full=%+v", incremental, full)
+	}
+
+	position := int64(3)
+	late := UsageObservationRecord{ID: 9, Value: records[1].Value}
+	late.Value.SourceSequence, late.Value.Amount = &position, "4"
+	seed, ok := checkpoint.CorrectionCheckpoint(position, []UsageObservationRecord{records[1], records[0]}, records[2:])
+	if !ok {
+		t.Fatal("late sample unexpectedly required history")
+	}
+	corrected, _ := normalizeUsage([]UsageObservationRecord{late, records[2]}, seed)
+	full := NormalizeUsage(append(records, late))
+	if !reflect.DeepEqual(corrected, full[2:4]) {
+		t.Fatalf("local correction=%+v full=%+v", corrected, full)
+	}
+}
+
+func TestUsageCheckpointAppendsAfterUnorderedContextReport(t *testing.T) {
+	one, two := int64(1), int64(2)
+	first := UsageObservationRecord{ID: 1, Value: runmodel.UsageObservation{Semantics: "cumulative", SourceSequence: &one, Amount: "1", Unit: "USD", BaselineKnown: true}}
+	context := UsageObservationRecord{ID: 2, Value: runmodel.UsageObservation{Semantics: "cumulative", ContextUsed: &one}}
+	last := UsageObservationRecord{ID: 3, Value: runmodel.UsageObservation{Semantics: "cumulative", SourceSequence: &two, Amount: "2", Unit: "USD"}}
+	_, checkpoint := normalizeUsage([]UsageObservationRecord{first}, UsageCheckpoint{})
+	contextRows, checkpoint := normalizeUsage([]UsageObservationRecord{context}, checkpoint)
+	if !checkpoint.CanAppend(last.Value) {
+		t.Fatal("an unordered report without accounting counters forced a source replay")
+	}
+	lastRows, _ := normalizeUsage([]UsageObservationRecord{last}, checkpoint)
+	full := NormalizeUsage([]UsageObservationRecord{first, context, last})
+	if !reflect.DeepEqual(append(lastRows, contextRows...), full[1:]) {
+		t.Fatalf("incremental ordered=%+v unordered=%+v full=%+v", lastRows, contextRows, full)
 	}
 }

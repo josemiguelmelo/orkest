@@ -47,10 +47,10 @@ func projectionAmounts(values []costmodel.Valuation) []costmodel.Amount {
 	return result
 }
 
-func ProjectUsageRun(result costmodel.Run, usage []UsageProjection, status string) costmodel.Run {
+func ProjectUsageRun(result costmodel.Run, usage []UsageProjection, status string, pending, failed bool) costmodel.Run {
 	result.Attribution, result.Coverage = "unknown", "unavailable"
 	result.Totals = []costmodel.Amount{}
-	result.Provisional = status != "completed" && status != "failed"
+	result.Provisional = pending || (status != "completed" && status != "failed")
 	if result.WorkflowID != "" {
 		result.Attribution = "run_start"
 	}
@@ -101,7 +101,7 @@ func ProjectUsageRun(result costmodel.Run, usage []UsageProjection, status strin
 	if tokens.Input != nil || tokens.Output != nil || tokens.CacheRead != nil || tokens.CacheWrite != nil || tokens.Reasoning != nil {
 		result.Tokens = &costmodel.Tokens{Input: tokens.Input, Output: tokens.Output, CacheRead: tokens.CacheRead, CacheWrite: tokens.CacheWrite, Reasoning: tokens.Reasoning}
 	}
-	if result.Attribution == "unknown" && len(usage) > 0 {
+	if pending || failed || (result.Attribution == "unknown" && len(usage) > 0) {
 		result.Coverage = "partial"
 	}
 	result.Totals = SumAmounts(result.Totals)
@@ -132,12 +132,12 @@ func EvidenceCoverage(complete bool) string {
 	return "partial"
 }
 
-func NewUsageSummary(runs, active, unavailable, partial int64) costmodel.Summary {
-	result := costmodel.Summary{Totals: []costmodel.Amount{}, Stages: []costmodel.Stage{}, Unattributed: []costmodel.Amount{}, Coverage: "unavailable", RunCount: runs, Provisional: active > 0}
-	if runs > 0 {
+func NewUsageSummary(runs, active, unavailable, partial, usable, pending, failed int64) costmodel.Summary {
+	result := costmodel.Summary{Totals: []costmodel.Amount{}, Stages: []costmodel.Stage{}, Unattributed: []costmodel.Amount{}, Coverage: "unavailable", RunCount: runs, Provisional: active > 0 || pending > 0}
+	if usable > 0 {
 		result.Coverage = "complete"
 	}
-	if unavailable > 0 || partial > 0 {
+	if pending > 0 || failed > 0 || (usable > 0 && (unavailable > 0 || partial > 0)) {
 		result.Coverage = "partial"
 	}
 	return result

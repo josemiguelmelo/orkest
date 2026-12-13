@@ -3,7 +3,7 @@ package taskcost
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
+	"fmt"
 
 	runmodel "github.com/josemiguelmelo/orkest/internal/server/orchestration/model"
 	costmodel "github.com/josemiguelmelo/orkest/internal/server/taskcost/model"
@@ -26,7 +26,7 @@ type UsageValuationHistory struct {
 
 func ValidateUsageObservation(o runmodel.UsageObservation) error {
 	if o.Source == "" || o.ObservationID == "" || o.NativeSessionID == "" || o.Revision < 0 {
-		return errors.New("usage source identity missing")
+		return fmt.Errorf("%w: usage source identity missing", ErrInvalidUsage)
 	}
 	return nil
 }
@@ -44,19 +44,23 @@ func RequiresUsageSourceContext(revisions []UsageObservationRecord) bool {
 }
 
 type UsagePlan struct {
-	Changes  []UsageProjection
-	Baseline *UsageObservationRecord
+	Changes    []UsageProjection
+	Checkpoint UsageCheckpoint
 }
 
 // PlanUsageChanges leaves unchanged projections untouched. Source evidence and
 // transaction ownership stay with the repository; accounting decisions live here.
 func PlanUsageChanges(observations []UsageObservationRecord, previous []UsageProjection, validOrigins map[string]bool) UsagePlan {
+	return PlanUsageFromCheckpoint(observations, previous, validOrigins, UsageCheckpoint{})
+}
+
+func PlanUsageFromCheckpoint(observations []UsageObservationRecord, previous []UsageProjection, validOrigins map[string]bool, checkpoint UsageCheckpoint) UsagePlan {
 	existing := make(map[string]UsageProjection, len(previous))
 	for _, p := range previous {
 		existing[p.Normalized.ObservationID] = p
 	}
 	changes := make([]UsageProjection, 0)
-	normalized := NormalizeUsage(observations)
+	normalized, checkpoint := normalizeUsage(observations, checkpoint)
 	for _, n := range normalized {
 		origin := n.Normalized.OriginRunID
 		if !validOrigins[origin] {
@@ -69,12 +73,7 @@ func PlanUsageChanges(observations []UsageObservationRecord, previous []UsagePro
 		}
 		changes = append(changes, UsageProjection{ID: n.ID, RunID: origin, Normalized: n.Normalized, Coverage: n.Coverage, Reason: n.Reason})
 	}
-	plan := UsagePlan{Changes: changes}
-	if len(normalized) > 0 {
-		last := normalized[len(normalized)-1].UsageObservationRecord
-		plan.Baseline = &last
-	}
-	return plan
+	return UsagePlan{Changes: changes, Checkpoint: checkpoint}
 }
 
 // SameUsageInputs compares typed JSON without decoding numbers through float64.

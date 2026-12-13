@@ -407,6 +407,8 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 	jobWorker := scheduledjob.NewScheduledJobWorker(jobRepository, jobDispatcher, jobService, logger)
 	runnerWG.Add(1)
 	go func() { defer runnerWG.Done(); jobWorker.Run(runnerCtx) }()
+	runnerWG.Add(1)
+	go func() { defer runnerWG.Done(); taskcost.RunProjectionWorker(runnerCtx, launchRepo, logger) }()
 	router, err := httpapi.NewRouter(ctx, httpapi.RouterDependencies{
 		Editor:        editorGateway,
 		ScheduledJobs: jobService, JobDispatcher: jobDispatcher,

@@ -23,6 +23,63 @@ type (
 // NormalizeUsage deterministically recalculates a source from its latest revisions.
 // This also repairs neighboring intervals when an older cumulative sample changes.
 func NormalizeUsage(observations []UsageObservationRecord) []NormalizedUsage {
+	result, _ := normalizeUsage(observations, UsageCheckpoint{})
+	return result
+}
+
+// UsageCheckpoint retains the inputs that determine the next cumulative interval.
+type UsageCheckpoint struct {
+	Previous     *runmodel.UsageObservation
+	MaxSequence  *int64
+	HasUnordered bool // An unordered sample carried counters that can affect replay.
+	SuppressNext bool
+	SeenAmount   bool
+	SeenTokens   bool
+}
+
+func (c UsageCheckpoint) CanAppend(value runmodel.UsageObservation) bool {
+	if value.SourceSequence == nil {
+		return true
+	}
+	return !c.HasUnordered && (c.MaxSequence == nil || *value.SourceSequence > *c.MaxSequence)
+}
+
+func (c UsageCheckpoint) CanRepairPosition(revisions []UsageObservationRecord) bool {
+	if len(revisions) == 0 {
+		return false
+	}
+	latest := revisions[0].Value.SourceSequence
+	if latest == nil || c.MaxSequence == nil || *latest >= *c.MaxSequence || c.HasUnordered {
+		return false
+	}
+	for _, revision := range revisions {
+		value := revision.Value
+		if value.Semantics != "cumulative" || value.SourceSequence == nil || *value.SourceSequence != *latest ||
+			(!c.SeenAmount && value.Amount != "") || (!c.SeenTokens && value.Tokens != nil) {
+			return false
+		}
+	}
+	return true
+}
+
+// CorrectionCheckpoint seeds a repair only when both adjacent positions and
+// the presence of earlier counters can be established from the bounded window.
+func (c UsageCheckpoint) CorrectionCheckpoint(position int64, earlier, later []UsageObservationRecord) (UsageCheckpoint, bool) {
+	if len(earlier) == 0 || len(later) == 0 || c.HasUnordered || c.MaxSequence == nil || position >= *c.MaxSequence {
+		return UsageCheckpoint{}, false
+	}
+	before, after := earlier[0].Value, later[0].Value
+	if *after.SourceSequence <= position || (after.Amount == "" && after.Tokens == nil) ||
+		(before.Amount == "" && before.Tokens == nil) ||
+		(len(earlier) > 1 && *earlier[1].Value.SourceSequence == *before.SourceSequence) ||
+		(len(later) > 1 && *later[1].Value.SourceSequence == *after.SourceSequence) ||
+		(c.SeenAmount && before.Amount == "") || (c.SeenTokens && before.Tokens == nil) {
+		return UsageCheckpoint{}, false
+	}
+	return UsageCheckpoint{Previous: &before, SeenAmount: before.Amount != "", SeenTokens: before.Tokens != nil}, true
+}
+
+func normalizeUsage(observations []UsageObservationRecord, checkpoint UsageCheckpoint) ([]NormalizedUsage, UsageCheckpoint) {
 	observations = append([]UsageObservationRecord(nil), observations...)
 	sort.Slice(observations, func(i, j int) bool {
 		a, b := observations[i].Value, observations[j].Value
@@ -41,9 +98,17 @@ func NormalizeUsage(observations []UsageObservationRecord) []NormalizedUsage {
 			sequences[*o.Value.SourceSequence]++
 		}
 	}
-	var previous *runmodel.UsageObservation
-	seenAmount, seenTokens := false, false
+	previous := checkpoint.Previous
+	seenAmount, seenTokens := checkpoint.SeenAmount, checkpoint.SeenTokens
 	for _, o := range observations {
+		hasCounters := o.Value.Amount != "" || o.Value.Tokens != nil
+		if o.Value.Semantics == "cumulative" {
+			if o.Value.SourceSequence == nil {
+				checkpoint.HasUnordered = checkpoint.HasUnordered || hasCounters
+			} else if checkpoint.MaxSequence == nil || *o.Value.SourceSequence > *checkpoint.MaxSequence {
+				checkpoint.MaxSequence = o.Value.SourceSequence
+			}
+		}
 		n := NormalizedUsage{UsageObservationRecord: o, Normalized: o.Value, Coverage: o.Value.Completeness, Reason: o.Value.Reason}
 		if n.Coverage != "complete" {
 			n.Coverage = "partial"
@@ -94,7 +159,7 @@ func NormalizeUsage(observations []UsageObservationRecord) []NormalizedUsage {
 				n.Coverage = "partial"
 				n.Reason = "cumulative_source_configuration_changed"
 			} else {
-				if *o.Value.SourceSequence-*previous.SourceSequence > 1 && previous.OriginRunID != o.Value.OriginRunID {
+				if *o.Value.SourceSequence > *previous.SourceSequence+1 && previous.OriginRunID != o.Value.OriginRunID {
 					n.Normalized.OriginRunID = ""
 					n.Normalized.OriginCommandID = ""
 					n.Coverage = "partial"
@@ -124,7 +189,12 @@ func NormalizeUsage(observations []UsageObservationRecord) []NormalizedUsage {
 			if o.Value.Tokens != nil {
 				seenTokens = true
 			}
-			if o.Value.Amount != "" || o.Value.Tokens != nil {
+			if checkpoint.SuppressNext {
+				n.Normalized.Amount, n.Normalized.Tokens = "", nil
+				n.Coverage, n.Reason = "partial", "earlier_projection_failed"
+			}
+			if hasCounters {
+				checkpoint.SuppressNext = false
 				copy := o.Value
 				previous = &copy
 			}
@@ -144,7 +214,9 @@ func NormalizeUsage(observations []UsageObservationRecord) []NormalizedUsage {
 		n.Normalized.Completeness = n.Coverage
 		result = append(result, n)
 	}
-	return result
+	checkpoint.Previous = previous
+	checkpoint.SeenAmount, checkpoint.SeenTokens = seenAmount, seenTokens
+	return result, checkpoint
 }
 
 var usageDecimal = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)

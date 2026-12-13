@@ -1,6 +1,6 @@
 import './costs.css';
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApp } from '../../app/context';
 import type { TaskCostAmount, TaskCostRun } from '../../shared/api/generated/types.gen';
 import {
@@ -59,9 +59,23 @@ function usageReason(reason: string): string {
   };
   return descriptions[reason] ?? 'Some usage details could not be established reliably.';
 }
-export function TaskCosts({ taskID }: { taskID: string }) {
+export function TaskCosts({ taskID, runState }: { taskID: string; runState: string }) {
   const { scope } = useApp();
-  const query = useQuery(taskCostsQuery(scope, taskID));
+  const client = useQueryClient();
+  const options = taskCostsQuery(scope, taskID);
+  const query = useQuery(options);
+  const previous = useRef({ runState, dataUpdatedAt: query.dataUpdatedAt });
+  useEffect(() => {
+    // Keep a run change pending if the initial summary request is still in flight.
+    if (query.isFetched && runState !== previous.current.runState) {
+      previous.current.runState = runState;
+      void client.invalidateQueries({ queryKey: options.queryKey, exact: true });
+    }
+    if (query.dataUpdatedAt > 0 && query.dataUpdatedAt !== previous.current.dataUpdatedAt) {
+      previous.current.dataUpdatedAt = query.dataUpdatedAt;
+      void client.invalidateQueries({ queryKey: [...options.queryKey, 'runs'] });
+    }
+  }, [runState, client, options.queryKey, query.dataUpdatedAt, query.isFetched]);
   const [details, setDetails] = useState(false);
   return (
     <section className="panel task-costs" aria-label="Runtime usage and cost">

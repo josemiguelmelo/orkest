@@ -201,7 +201,7 @@ export const taskCostsQuery = (s: WorkspaceScope, taskID: string) =>
     queryKey: [...keys.workspace(s), 'tasks', taskID, 'costs'],
     queryFn: ({ signal }) =>
       data(sdk.getTaskCosts({ ...command, path: { ...path(s), taskID }, signal })),
-    refetchInterval: 2000,
+    refetchInterval: (query) => (query.state.data?.provisional ? 5000 : false),
   });
 export const taskCostRunsQuery = (s: WorkspaceScope, taskID: string, after = '') =>
   queryOptions({
@@ -215,7 +215,6 @@ export const taskCostRunsQuery = (s: WorkspaceScope, taskID: string, after = '')
           signal,
         }),
       ),
-    refetchInterval: 2000,
   });
 export const taskCostObservationsQuery = (
   s: WorkspaceScope,
@@ -243,5 +242,4 @@ export const taskCostObservationsQuery = (
           signal,
         }),
       ),
-    refetchInterval: 2000,
   });

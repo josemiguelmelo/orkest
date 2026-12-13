@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppContext } from '../../app/context';
 import { capabilities } from '../../app/permissions';
@@ -63,7 +63,7 @@ function setup(value = summary, error?: Error, pending = false) {
   });
   api.listTaskCostObservations.mockResolvedValue({ data: { observations: [] } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const tree = (runState = '') => (
     <QueryClientProvider client={client}>
       <AppContext.Provider
         value={{
@@ -74,11 +74,12 @@ function setup(value = summary, error?: Error, pending = false) {
           workspace: undefined,
         }}
       >
-        <TaskCosts taskID="task" />
+        <TaskCosts taskID="task" runState={runState} />
       </AppContext.Provider>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return client;
+  const view = render(tree());
+  return { client, updateRunState: (runState: string) => view.rerender(tree(runState)) };
 }
 it('preserves tiny and large exact decimals', () => {
   expect(
@@ -132,7 +133,7 @@ it('shows query errors independently of task execution', async () => {
 });
 
 it('keeps queries scoped to the viewer and workspace', async () => {
-  const client = setup();
+  const { client } = setup();
   await screen.findByText('USD 0.000000001 · Runtime reported');
   expect(
     client
@@ -196,4 +197,66 @@ it('keeps unattributed amounts visible and separate from stage allocations', asy
   expect(screen.getByText('USD 0.4 · Runtime reported')).toBeInTheDocument();
   expect(screen.getByText('USD 0.7 · Runtime reported')).toBeInTheDocument();
   expect(screen.getByText(/historical stage or run could not be established/i)).toBeInTheDocument();
+});
+
+it('refreshes on run status changes and stops polling when usage settles', async () => {
+  vi.useFakeTimers();
+  try {
+    const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    const { updateRunState } = setup();
+    await advance(15_000);
+    expect(api.getTaskCosts).toHaveBeenCalledTimes(1);
+
+    api.getTaskCosts.mockResolvedValue({ data: { ...summary, provisional: true } });
+    updateRunState('run-1:ready');
+    await advance(10);
+    expect(api.getTaskCosts).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run details' }));
+    await advance(10);
+    const details = screen.getByText(/Run run-1/).closest('details')!;
+    details.open = true;
+    fireEvent(details, new Event('toggle'));
+    await advance(10);
+    expect(api.listTaskCostRuns).toHaveBeenCalledTimes(1);
+    expect(api.listTaskCostObservations).toHaveBeenCalledTimes(1);
+
+    updateRunState('run-1:completed');
+    await advance(10);
+    expect(api.getTaskCosts).toHaveBeenCalledTimes(3);
+    expect(screen.getByText(/provisional/)).toBeInTheDocument();
+
+    api.getTaskCosts.mockResolvedValue({ data: summary });
+    await advance(5_100);
+    expect(api.getTaskCosts).toHaveBeenCalledTimes(4);
+    expect(screen.queryByText(/provisional/)).toBeNull();
+    expect(api.listTaskCostRuns).toHaveBeenCalledTimes(3);
+    expect(api.listTaskCostObservations).toHaveBeenCalledTimes(3);
+
+    await advance(15_000);
+    expect(api.getTaskCosts).toHaveBeenCalledTimes(4);
+    expect(api.listTaskCostRuns).toHaveBeenCalledTimes(3);
+    expect(api.listTaskCostObservations).toHaveBeenCalledTimes(3);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('rechecks costs when a run starts during the initial summary request', async () => {
+  let finishInitial!: () => void;
+  const initial = new Promise((resolve) => {
+    finishInitial = () => resolve({ data: summary });
+  });
+  api.getTaskCosts.mockReturnValueOnce(initial);
+  const { updateRunState } = setup({ ...summary, provisional: true });
+
+  updateRunState('run-1:ready');
+  expect(api.getTaskCosts).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    finishInitial();
+    await initial;
+  });
+
+  await screen.findByText('In progress · provisional · Partial coverage');
+  expect(api.getTaskCosts).toHaveBeenCalledTimes(2);
 });

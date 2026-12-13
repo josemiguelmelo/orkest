@@ -747,6 +747,8 @@ export function TaskPage(): JSX.Element {
   if (task.isPending) return <Loading />;
   if (task.isError) return <ErrorState error={task.error} />;
   const item = task.data;
+  const latestRun = runs.data?.[0];
+  const costRunState = latestRun ? `${latestRun.runId}:${latestRun.status}` : '';
   function selectTab(selected: typeof taskTab.selected) {
     setTaskTab((current) => ({
       taskID: taskId,
@@ -953,7 +955,7 @@ export function TaskPage(): JSX.Element {
               </div>
             </details>
           </div>
-          <TaskCosts key={item.id} taskID={item.id} />
+          <TaskCosts key={item.id} taskID={item.id} runState={costRunState} />
           <TaskArtifacts taskID={item.id} />
           <TaskChat key={item.id} task={item} />
         </div>

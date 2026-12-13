@@ -111,7 +111,9 @@ Offline installed image package code supplies evidence independently of model ca
   `beginPromptTokenUsage` establish prompt deltas, cache-exclusive ACP input and
   an alternative per-model summary. The profile restores inclusive OpenAI input by
   adding cache-read/write buckets exactly, leaving output/reasoning inclusion
-  unchanged. Existing-history baseline fallback stays runtime-reported evidence.
+  unchanged. `buildQuotaMeta` emits the model and token counts. It omits the
+  served service tier, so the production collector leaves the estimate unavailable.
+  Existing-history baseline fallback stays runtime-reported evidence.
 - OpenCode image `orkest/agentctl-opencode:2.1.4`, bundled source in
   `/usr/local/lib/node_modules/@opencode/cli/bin/opencode.exe`: ACP prompt response
   derives from `usage.turn`, while session cost derives from session aggregate cost.
@@ -139,8 +141,15 @@ terminal outcome. ACP's pre-response notification watermark drains preceding
 notifications before prompt completion. The feature makes no complete claim for
 runtime observations arriving after its final response/cutoff. Usage observations
 are accounting-only events and do not alter run lifecycle or recovery eligibility.
-The platform must atomically ingest evidence/accounting effects with its durable
-activity cursor before acknowledging consumption.
+The platform commits raw activity, its durable cursor and the accounting job in
+one transaction. Projection runs independently, so an accounting failure cannot
+block later activity or terminal events. Replicas claim ready jobs with PostgreSQL
+row locks and project in session order. A successful claim commits its ledger,
+baseline and valuation effects with job removal. Failed attempts roll back those
+effects. Transient errors back off. Invalid usage or a job that exhausts retries
+remains available as failed evidence; pending and failed jobs affect cost coverage.
+The next cumulative sample after a failed job establishes a new baseline without
+allocating an interval across the gap.
 
 Old journal events, run checkpoints and session manifests remain readable. Usage
 metadata does not enter configuration fingerprints or change runtime/model selection.
@@ -182,20 +191,30 @@ scoped evidence reads, locks, row mapping and atomic persistence with the activi
 cursor. Domain planners consume typed observations and return changed projections;
 they do not depend on sqlc or PostgreSQL types.
 
-Independent request deltas read only their own observation revisions, projection
-and valuation history. Cumulative observations (including corrections from
-cumulative to delta) inspect the latest source evidence to preserve reset,
-unknown-baseline and conflicting-order behavior. Normalization is performed once;
-the planner compares against existing projections and writes only changed
-intervals. A correction can therefore repair a neighboring interval without
-rewriting unrelated history. Unchanged projections are not repriced.
+Independent request deltas read their own revisions, projection and valuation
+history. Ordinary cumulative appends read a persisted checkpoint containing the
+last accepted counters and source ordering state. Unordered reports append as
+partial evidence. Reports that only carry context size or utilization leave the
+ordered append path available. An indexed predecessor and successor support corrections with
+stable source positions and unambiguous counter history. Complex corrections,
+including moved positions or conflicting native order, still replay source history
+when needed for correctness. Corrections across a failed interval retain raw
+activity and leave prior amounts undisturbed.
 
-Historical valuation lookups are restricted to changed native observation IDs
-and indexed by identity in memory. Origin validation is batched. There is no
-source-wide ledger deletion or nested scan over unrelated valuation histories.
-Cumulative context inspection still scales with source history; this change
-deliberately preserves the conservative normalization rules rather than assuming
-that only a previous counter can establish every reset or ordering correction.
+The task history index covers organization, workspace, task and the run cursor.
+Task state aggregates share a scoped run lookup. Visit amounts aggregate the
+selected visit keys together. The task page refreshes costs when the latest run
+changes or changes status. It polls every five seconds while totals are
+provisional, including while usage projection finishes after execution. Run and
+evidence panels load on demand and refresh after the summary refreshes.
+
+A local PostgreSQL plan check used 100,000 launches, 10,000 runs for one
+task, 30,000 observations and 1,000 visits. The 26-row run page used the scoped
+run index and took about 1.2 ms. The two-row predecessor lookup used the source
+index and took about 0.2 ms. Task state, combined amount totals and visit totals
+took about 45, 59 and 106 ms respectively. The visit query initially spent
+substantial time compiling its plan, so cost summary transactions turn off JIT.
+These timings cover synthetic SQL reads in one local session.
 
 Exact-input comparisons serialize typed observations directly. They never decode
 integer token counts through `float64`, including when comparing restored JSON

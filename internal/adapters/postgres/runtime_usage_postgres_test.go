@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"os"
 	"sync"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/josemiguelmelo/orkest/internal/server/orchestration"
 	runmodel "github.com/josemiguelmelo/orkest/internal/server/orchestration/model"
 	taskmodel "github.com/josemiguelmelo/orkest/internal/server/task/model"
+	"github.com/josemiguelmelo/orkest/internal/server/taskcost"
 	costmodel "github.com/josemiguelmelo/orkest/internal/server/taskcost/model"
 )
 
@@ -54,6 +56,17 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := NewAgentLaunchPostgresRepository(db, nil)
+	save := func(repository *AgentLaunchPostgresRepository, event runmodel.Event) error {
+		if err := repository.SaveEvent(ctx, event); err != nil {
+			return err
+		}
+		for {
+			processed, err := repository.ProjectNextUsage(ctx)
+			if err != nil || !processed {
+				return err
+			}
+		}
+	}
 	costs := NewTaskCostPostgresRepository(db)
 	scope := costmodel.Scope{OrganizationID: org.ID, WorkspaceID: workspace, TaskID: task.ID}
 	config := runmodel.RunConfig{RuntimeConfig: runmodel.RuntimeConfig{OrganizationID: org.ID, WorkspaceID: workspace, TaskID: task.ID, TaskSessionID: next(), RunID: next()}, InitialCommandID: next(), InitialPrompt: "start"}
@@ -76,12 +89,29 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	var queued, projected int
+	if err = db.pool.QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM runtime_usage_projection_jobs WHERE run_id=$1),
+		(SELECT count(*) FROM runtime_usage_ledger WHERE run_id=$1)`, config.RunID).Scan(&queued, &projected); err != nil || queued != 1 || projected != 0 {
+		t.Fatalf("activity did not commit independently: queued=%d projected=%d err=%v", queued, projected, err)
+	}
+	for range 4 {
+		wg.Go(func() {
+			if _, e := repo.ProjectNextUsage(ctx); e != nil {
+				t.Error(e)
+			}
+		})
+	}
+	wg.Wait()
+	if err = db.pool.QueryRow(ctx, `SELECT count(*) FROM runtime_usage_ledger WHERE run_id=$1`, config.RunID).Scan(&projected); err != nil || projected != 1 {
+		t.Fatalf("overlapping projection: rows=%d err=%v", projected, err)
+	}
 	duplicate := first
 	duplicateValue := *first.Payload.Usage
 	duplicate.Payload.Usage = &duplicateValue
 	duplicate.Payload.Usage.ObservationID = "transport-duplicate"
 	duplicate.Payload.Usage.Amount = "100"
-	if err = repo.SaveEvent(ctx, duplicate); err != nil {
+	if err = save(repo, duplicate); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = db.pool.Exec(ctx, `UPDATE tasks SET status='in_review' WHERE workspace_id=$1 AND id=$2`, workspace, task.ID); err != nil {
@@ -103,7 +133,7 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 	}
 	second := event(secondConfig.RunID, 1, 2, "0.60")
 	second.Payload.Usage.BaselineKnown = false
-	if err = repo.SaveEvent(ctx, second); err != nil {
+	if err = save(repo, second); err != nil {
 		t.Fatal(err)
 	}
 	if err = repo.SetLaunchStatus(ctx, orchestration.PlanLaunchStatus(secondConfig.RunID, runmodel.LaunchFailed)); err != nil {
@@ -120,7 +150,7 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 	}
 	third := event(thirdConfig.RunID, 1, 3, "0.90")
 	third.Payload.Usage.BaselineKnown = false
-	if err = repo.SaveEvent(ctx, third); err != nil {
+	if err = save(repo, third); err != nil {
 		t.Fatal(err)
 	}
 	summary, err := costs.Summary(ctx, scope)
@@ -148,7 +178,7 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 	second.Payload.Sequence = 2
 	second.Payload.Usage.Revision = 1
 	second.Payload.Usage.Amount = "0.65"
-	if err = repo.SaveEvent(ctx, second); err != nil {
+	if err = save(repo, second); err != nil {
 		t.Fatal(err)
 	}
 	var unchangedVersion string
@@ -164,7 +194,7 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 			t.Fatalf("correction not reflected: %+v", stage)
 		}
 	}
-	// A failure after ledger work, at activity insertion, rolls all usage and cursor effects back.
+	// A failed activity commit rolls the cursor and accounting job back together.
 	if _, err = db.pool.Exec(ctx, `CREATE FUNCTION runtime_usage_fixture_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.event->>'error'='fixture_fail_cursor' THEN RAISE EXCEPTION 'fixture ingestion failure'; END IF; RETURN NEW; END $$; CREATE CONSTRAINT TRIGGER runtime_usage_fixture_failure AFTER INSERT ON agent_launch_events DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION runtime_usage_fixture_failure()`); err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +204,7 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 	failed := event(thirdConfig.RunID, 2, 4, "1.00")
 	failed.Payload.Usage.ObservationID = "after-crash"
 	failed.Payload.Error = "fixture_fail_cursor"
-	if err = repo.SaveEvent(ctx, failed); err == nil {
+	if err = save(repo, failed); err == nil {
 		t.Fatal("ingestion failure succeeded")
 	}
 	var count int
@@ -186,7 +216,7 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 		t.Fatal("cursor moved on rollback", cursor, err)
 	}
 	failed.Payload.Error = ""
-	if err = repo.SaveEvent(ctx, failed); err != nil {
+	if err = save(repo, failed); err != nil {
 		t.Fatal(err)
 	}
 	// The source baseline survives recreated repository instances and delayed native ordering.
@@ -194,13 +224,13 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 	late := event(thirdConfig.RunID, 3, 6, "1.40")
 	late.Payload.Usage.ObservationID = "late-6"
 	late.Payload.Usage.BaselineKnown = false
-	if err = restarted.SaveEvent(ctx, late); err != nil {
+	if err = save(restarted, late); err != nil {
 		t.Fatal(err)
 	}
 	middle := event(thirdConfig.RunID, 4, 5, "1.20")
 	middle.Payload.Usage.ObservationID = "late-5"
 	middle.Payload.Usage.BaselineKnown = false
-	if err = restarted.SaveEvent(ctx, middle); err != nil {
+	if err = save(restarted, middle); err != nil {
 		t.Fatal(err)
 	}
 	summary, err = costs.Summary(ctx, scope)
@@ -212,7 +242,7 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 	external.Payload.TaskID = "not-a-task"
 	external.Payload.TaskSessionID = "not-a-task-session"
 	external.Payload.SessionID = ""
-	if err = restarted.SaveEvent(ctx, external); err != nil {
+	if err = save(restarted, external); err != nil {
 		t.Fatal("taskless usage blocked activity", err)
 	}
 
@@ -272,7 +302,7 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 		value.Payload.Usage.Source = "conflicting-positions"
 		value.Payload.Usage.ObservationID = next()
 		value.Payload.Usage.BaselineKnown = i == 0
-		if err = restarted.SaveEvent(ctx, value); err != nil {
+		if err = save(restarted, value); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -286,7 +316,7 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 	firstDelta.Payload.Usage.Source = "incremental-deltas"
 	firstDelta.Payload.Usage.Semantics = "delta"
 	firstDelta.Payload.Usage.ObservationID = next()
-	if err = repo.SaveEvent(ctx, firstDelta); err != nil {
+	if err = save(repo, firstDelta); err != nil {
 		t.Fatal(err)
 	}
 	version := func(identity string) string {
@@ -305,7 +335,7 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 		value.Payload.Usage.Semantics = "delta"
 		value.Payload.Usage.ObservationID = next()
 		neighbor = value.Payload.Usage.ObservationID
-		if err = repo.SaveEvent(ctx, value); err != nil {
+		if err = save(repo, value); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -316,10 +346,51 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 	firstDelta.Sequence, firstDelta.Payload.Sequence = 31, 31
 	firstDelta.Payload.Usage.Revision++
 	firstDelta.Payload.Usage.Amount = "0.02"
-	if err = repo.SaveEvent(ctx, firstDelta); err != nil {
+	if err = save(repo, firstDelta); err != nil {
 		t.Fatal(err)
 	}
 	if version(neighbor) != neighborVersion {
 		t.Fatal("request correction rewrote unrelated delta")
+	}
+
+	// Invalid accounting remains visible and cannot fence subsequent activity.
+	broken := firstDelta
+	broken.Sequence, broken.Payload.Sequence = 32, 32
+	invalid := *firstDelta.Payload.Usage
+	invalid.ObservationID = ""
+	broken.Payload.Usage = &invalid
+	if err = repo.SaveEvent(ctx, broken); err != nil {
+		t.Fatal(err)
+	}
+	processed, projectErr := repo.ProjectNextUsage(ctx)
+	if !processed || !errors.Is(projectErr, taskcost.ErrInvalidUsage) {
+		t.Fatalf("invalid projection: processed=%v err=%v", processed, projectErr)
+	}
+	for i, sample := range []struct{ counter, amount, reason string }{
+		{counter: "1.50", reason: "earlier_projection_failed"},
+		{counter: "1.75", amount: "0.25"},
+	} {
+		seq := uint64(33 + i)
+		value := event(thirdConfig.RunID, seq, int64(7+i), sample.counter)
+		value.Payload.Usage.ObservationID = next()
+		value.Payload.Usage.BaselineKnown = false
+		if err = save(restarted, value); err != nil {
+			t.Fatal(err)
+		}
+		var amount, reason string
+		if err = db.pool.QueryRow(ctx, `SELECT COALESCE(l.normalized->>'amount', ''), l.reason
+			FROM runtime_usage_ledger l JOIN runtime_usage_observations o ON o.id=l.observation_id
+			WHERE o.workspace_id=$1 AND o.observation_id=$2`, workspace, value.Payload.Usage.ObservationID).Scan(&amount, &reason); err != nil || amount != sample.amount || reason != sample.reason {
+			t.Fatalf("projection after a failed job at sequence %d: amount=%q reason=%q err=%v", seq, amount, reason, err)
+		}
+	}
+	terminal := broken
+	terminal.Sequence, terminal.Payload.Sequence = 35, 35
+	terminal.Payload.Type, terminal.Payload.Usage = runmodel.EventRunCompleted, nil
+	if err = repo.SaveTerminalEvent(ctx, terminal, runmodel.LaunchCompletedPendingClose); err != nil {
+		t.Fatal(err)
+	}
+	if err = db.pool.QueryRow(ctx, `SELECT last_sequence FROM agent_launches WHERE run_id=$1`, terminal.RunID).Scan(&cursor); err != nil || cursor != 35 {
+		t.Fatalf("terminal cursor halted by projection: %d %v", cursor, err)
 	}
 }

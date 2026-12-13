@@ -6,31 +6,25 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/josemiguelmelo/orkest/internal/adapters/postgres/sqlc"
 	runmodel "github.com/josemiguelmelo/orkest/internal/server/orchestration/model"
 	"github.com/josemiguelmelo/orkest/internal/server/taskcost"
 )
 
-func persistRuntimeUsage(ctx context.Context, q *sqlc.Queries, event runmodel.Event) error {
+type usageCheckpoint struct {
+	taskcost.UsageCheckpoint
+	JobID             int64
+	HasFailedInterval bool
+}
+
+func persistRuntimeUsage(ctx context.Context, q *sqlc.Queries, event runmodel.Event, jobID int64) error {
 	o := event.Payload.Usage
 	if o == nil {
 		return nil
 	}
-	isTask, err := q.UsageTaskExists(ctx, sqlc.UsageTaskExistsParams{OrganizationID: event.Payload.OrganizationID, WorkspaceID: event.Payload.WorkspaceID, ID: event.Payload.TaskID})
-	if err != nil {
-		return err
-	}
-	if !isTask {
-		return nil
-	}
 	session := event.Payload.TaskSessionID
-	if session == "" {
-		return errors.New("usage requires a durable task session")
-	}
-	if _, err := q.LockUsageSession(ctx, sqlc.LockUsageSessionParams{OrganizationID: event.Payload.OrganizationID, WorkspaceID: event.Payload.WorkspaceID, TaskID: event.Payload.TaskID, ID: session}); err != nil {
-		return fmt.Errorf("lock usage session: %w", err)
-	}
 	value := *o
 	if err := taskcost.ValidateUsageObservation(value); err != nil {
 		return err
@@ -58,22 +52,62 @@ func persistRuntimeUsage(ctx context.Context, q *sqlc.Queries, event runmodel.Ev
 		observations = append(observations, taskcost.UsageObservationRecord{ID: row.ID, Value: v})
 	}
 	all := taskcost.RequiresUsageSourceContext(observations)
+	latest := observations[0]
+	revisionHistory := observations
+	observations = observations[:1]
+	var checkpoint usageCheckpoint
+	var seed taskcost.UsageCheckpoint
+	repaired := false
 	if all {
-		rows, err := q.RuntimeUsageSourceObservations(ctx, scope)
+		data, err := q.RuntimeUsageCheckpoint(ctx, sqlc.RuntimeUsageCheckpointParams(scope))
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if len(data) > 0 {
+			if err = json.Unmarshal(data, &checkpoint); err != nil {
+				return err
+			}
+		}
+		gap, err := q.FailedUsageProjectionBefore(ctx, sqlc.FailedUsageProjectionBeforeParams{TaskSessionID: session, AfterJobID: checkpoint.JobID, JobID: jobID})
 		if err != nil {
 			return err
 		}
-		observations = observations[:0]
-		for _, row := range rows {
-			var v runmodel.UsageObservation
-			if err = json.Unmarshal(row.Payload, &v); err != nil {
+		appendOnly := len(data) > 0 && len(revisions) == 1 && checkpoint.CanAppend(value)
+		switch {
+		case appendOnly || (gap && len(data) == 0 && len(revisions) == 1):
+			if gap {
+				checkpoint.SuppressNext = true
+				checkpoint.HasFailedInterval = true
+			}
+			seed = checkpoint.UsageCheckpoint
+		case gap || checkpoint.HasFailedInterval:
+			return fmt.Errorf("%w: cumulative correction crosses a failed interval", taskcost.ErrInvalidUsage)
+		default:
+			if len(data) > 0 && checkpoint.CanRepairPosition(revisionHistory) {
+				var adjacent taskcost.UsageObservationRecord
+				seed, adjacent, repaired, err = readUsageCorrection(ctx, q, scope, latest.Value, checkpoint.UsageCheckpoint)
+				if err != nil {
+					return err
+				}
+				if repaired {
+					observations = append(observations, adjacent)
+					break
+				}
+			}
+			rows, err := q.RuntimeUsageSourceObservations(ctx, scope)
+			if err != nil {
 				return err
 			}
-			observations = append(observations, taskcost.UsageObservationRecord{ID: row.ID, Value: v})
+			observations = observations[:0]
+			for _, row := range rows {
+				var v runmodel.UsageObservation
+				if err = json.Unmarshal(row.Payload, &v); err != nil {
+					return err
+				}
+				observations = append(observations, taskcost.UsageObservationRecord{ID: row.ID, Value: v})
+			}
 		}
-	} else {
-		observations = observations[:1]
-	} // Query returns latest revision first.
+	}
 	nativeIDs := make([]string, 0, len(observations))
 	for _, record := range observations {
 		nativeIDs = append(nativeIDs, record.Value.ObservationID)
@@ -106,10 +140,7 @@ func persistRuntimeUsage(ctx context.Context, q *sqlc.Queries, event runmodel.Ev
 	for _, id := range origins {
 		valid[id] = true
 	}
-	plan := taskcost.PlanUsageChanges(observations, previous, valid)
-	if len(plan.Changes) == 0 {
-		return nil
-	}
+	plan := taskcost.PlanUsageFromCheckpoint(observations, previous, valid, seed)
 	ids = ids[:0]
 	for _, change := range plan.Changes {
 		ids = append(ids, change.Normalized.ObservationID)
@@ -145,11 +176,48 @@ func persistRuntimeUsage(ctx context.Context, q *sqlc.Queries, event runmodel.Ev
 			return err
 		}
 	}
-	if all && plan.Baseline != nil {
-		last := plan.Baseline
-		return q.UpsertRuntimeUsageBaseline(ctx, sqlc.UpsertRuntimeUsageBaselineParams{WorkspaceID: scope.WorkspaceID, TaskID: scope.TaskID, TaskSessionID: session, Source: scope.Source, NativeSessionID: scope.NativeSessionID, AccountingScope: scope.AccountingScope, Epoch: scope.Epoch, ObservationID: last.ID, Payload: encodeUsage(last.Value)})
+	if all {
+		checkpoint.JobID = jobID
+		if !repaired {
+			checkpoint.UsageCheckpoint = plan.Checkpoint
+		}
+		return q.UpsertRuntimeUsageBaseline(ctx, sqlc.UpsertRuntimeUsageBaselineParams{WorkspaceID: scope.WorkspaceID, TaskID: scope.TaskID, TaskSessionID: session, Source: scope.Source, NativeSessionID: scope.NativeSessionID, AccountingScope: scope.AccountingScope, Epoch: scope.Epoch, ObservationID: latest.ID, Payload: encodeUsage(latest.Value), Checkpoint: encodeUsage(checkpoint)})
 	}
 	return nil
+}
+
+func readUsageCorrection(ctx context.Context, q *sqlc.Queries, scope sqlc.RuntimeUsageSourceObservationsParams, value runmodel.UsageObservation, checkpoint taskcost.UsageCheckpoint) (taskcost.UsageCheckpoint, taskcost.UsageObservationRecord, bool, error) {
+	params := sqlc.RuntimeUsageEarlierNeighborsParams{
+		WorkspaceID: scope.WorkspaceID, TaskID: scope.TaskID, TaskSessionID: scope.TaskSessionID,
+		Source: scope.Source, NativeSessionID: scope.NativeSessionID, AccountingScope: scope.AccountingScope, Epoch: scope.Epoch,
+		Position: *value.SourceSequence, CurrentObservationID: value.ObservationID,
+	}
+	before, err := q.RuntimeUsageEarlierNeighbors(ctx, params)
+	if err != nil {
+		return taskcost.UsageCheckpoint{}, taskcost.UsageObservationRecord{}, false, err
+	}
+	after, err := q.RuntimeUsageLaterNeighbors(ctx, sqlc.RuntimeUsageLaterNeighborsParams(params))
+	if err != nil {
+		return taskcost.UsageCheckpoint{}, taskcost.UsageObservationRecord{}, false, err
+	}
+	neighbors := make([]taskcost.UsageObservationRecord, 0, len(before)+len(after))
+	for _, row := range before {
+		neighbors = append(neighbors, taskcost.UsageObservationRecord{ID: row.ID})
+		if err = json.Unmarshal(row.Payload, &neighbors[len(neighbors)-1].Value); err != nil {
+			return taskcost.UsageCheckpoint{}, taskcost.UsageObservationRecord{}, false, err
+		}
+	}
+	for _, row := range after {
+		neighbors = append(neighbors, taskcost.UsageObservationRecord{ID: row.ID})
+		if err = json.Unmarshal(row.Payload, &neighbors[len(neighbors)-1].Value); err != nil {
+			return taskcost.UsageCheckpoint{}, taskcost.UsageObservationRecord{}, false, err
+		}
+	}
+	seed, ok := checkpoint.CorrectionCheckpoint(*value.SourceSequence, neighbors[:len(before)], neighbors[len(before):])
+	if !ok {
+		return seed, taskcost.UsageObservationRecord{}, false, nil
+	}
+	return seed, neighbors[len(before)], true, nil
 }
 
 func encodeUsage(value any) []byte { data, _ := json.Marshal(value); return data }

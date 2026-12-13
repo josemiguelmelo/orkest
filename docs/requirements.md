@@ -471,6 +471,7 @@ Confirmed scope for #118:
 - Separate exact monetary currencies and credits. Reported amounts and estimates
   of the same usage are alternative views, never additive or a provider invoice.
 - Missing values are unknown, not zero. Show coverage and provisional active totals.
+  Accounting projection failures leave execution activity and completion available.
   Runtime support and live verification limits remain explicit.
 - Existing workspace read authorization applies to every summary and detail.
   This feature does not start work, change models, or alter session compatibility.

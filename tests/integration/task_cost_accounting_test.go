@@ -178,7 +178,7 @@ func TestTaskCostAccountingRecovery(t *testing.T) {
 			replayComplete := errors.New("fixture replay consumed")
 			restarted := postgres.NewAgentLaunchPostgresRepository(database, nil)
 			err = client.Connect(ctx, endpoint.URL, 0, func() {}, func(event runmodel.AgentActivityEvent) error {
-				if err := restarted.SaveEvent(ctx, runmodel.Event{RunID: event.RunID, Sequence: event.Sequence, Payload: event}); err != nil {
+				if err := saveAndProjectUsage(ctx, restarted, runmodel.Event{RunID: event.RunID, Sequence: event.Sequence, Payload: event}); err != nil {
 					return err
 				}
 				if event.Type == runmodel.EventPromptCompleted {
@@ -308,7 +308,7 @@ func TestTaskCostAccountingRecovery(t *testing.T) {
 				RunID: transportRun, Sequence: sequence, Type: runmodel.EventUsageObserved, SessionID: nativeID,
 				Usage: &runmodel.UsageObservation{Source: "acceptance.fixture", ObservationID: newID(), Scope: "request", Semantics: "delta", NativeSessionID: nativeID, OriginRunID: origin, Amount: amount, Unit: unit, Completeness: "complete", ObservedAt: time.Now().UTC()},
 			}}
-			if err := launches.SaveEvent(ctx, event); err != nil {
+			if err := saveAndProjectUsage(ctx, launches, event); err != nil {
 				t.Fatal(err)
 			}
 			return event
@@ -316,7 +316,7 @@ func TestTaskCostAccountingRecovery(t *testing.T) {
 		duplicate := add(config.RunID, config.RunID, "1.25", "USD")
 		sequence++
 		duplicate.Sequence, duplicate.Payload.Sequence = sequence, sequence
-		if err = launches.SaveEvent(ctx, duplicate); err != nil {
+		if err = saveAndProjectUsage(ctx, launches, duplicate); err != nil {
 			t.Fatal(err)
 		}
 		add(config.RunID, config.RunID, "2.50", "EUR")
@@ -349,7 +349,7 @@ func TestTaskCostAccountingRecovery(t *testing.T) {
 		if err = launches.ReserveSessionRun(ctx, runmodel.RunConfig{RuntimeConfig: runmodel.RuntimeConfig{OrganizationID: org.ID, WorkspaceID: w.ID, TaskID: otherTask.ID, TaskSessionID: otherSession, RunID: otherRun}}, 0); err != nil {
 			t.Fatal(err)
 		}
-		if err = launches.SaveEvent(ctx, runmodel.Event{RunID: otherRun, Sequence: 1, Payload: runmodel.AgentActivityEvent{
+		if err = saveAndProjectUsage(ctx, launches, runmodel.Event{RunID: otherRun, Sequence: 1, Payload: runmodel.AgentActivityEvent{
 			OrganizationID: org.ID, WorkspaceID: w.ID, TaskID: otherTask.ID, TaskSessionID: otherSession, RunID: otherRun, Sequence: 1, Type: runmodel.EventUsageObserved,
 			Usage: &runmodel.UsageObservation{Source: "acceptance.fixture", ObservationID: newID(), Scope: "request", Semantics: "delta", NativeSessionID: "other-native", OriginRunID: otherRun, Amount: "0.20", Unit: "USD", Completeness: "complete", ObservedAt: time.Now().UTC()},
 		}}); err != nil {
@@ -432,7 +432,7 @@ func TestTaskCostAccountingRecovery(t *testing.T) {
 		corrected.Tokens.Output = &output
 		corrected.Revision++
 		sequence++
-		if err = launches.SaveEvent(ctx, runmodel.Event{RunID: firstRun, Sequence: sequence, Payload: runmodel.AgentActivityEvent{
+		if err = saveAndProjectUsage(ctx, launches, runmodel.Event{RunID: firstRun, Sequence: sequence, Payload: runmodel.AgentActivityEvent{
 			OrganizationID: org.ID, WorkspaceID: w.ID, TaskID: value.ID, TaskSessionID: config.TaskSessionID,
 			RunID: firstRun, Sequence: sequence, Type: runmodel.EventUsageObserved, Usage: &corrected,
 		}}); err != nil {
@@ -534,4 +534,16 @@ func costTestAPI(t *testing.T, ctx context.Context, database *postgres.PostgresD
 		t.Fatal(err)
 	}
 	return httptest.NewServer(router)
+}
+
+func saveAndProjectUsage(ctx context.Context, repository *postgres.AgentLaunchPostgresRepository, event runmodel.Event) error {
+	if err := repository.SaveEvent(ctx, event); err != nil {
+		return err
+	}
+	for {
+		processed, err := repository.ProjectNextUsage(ctx)
+		if err != nil || !processed {
+			return err
+		}
+	}
 }

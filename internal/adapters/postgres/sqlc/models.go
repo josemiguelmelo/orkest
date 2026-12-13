@@ -213,6 +213,7 @@ type RuntimeUsageBaseline struct {
 	Epoch           string `json:"epoch"`
 	ObservationID   int64  `json:"observation_id"`
 	Payload         []byte `json:"payload"`
+	Checkpoint      []byte `json:"checkpoint"`
 }
 
 type RuntimeUsageLedger struct {
@@ -240,6 +241,16 @@ type RuntimeUsageObservation struct {
 	TransportSequence int64              `json:"transport_sequence"`
 	Payload           []byte             `json:"payload"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type RuntimeUsageProjectionJob struct {
+	ID            int64              `json:"id"`
+	RunID         string             `json:"run_id"`
+	Sequence      int64              `json:"sequence"`
+	TaskSessionID string             `json:"task_session_id"`
+	Attempts      int32              `json:"attempts"`
+	ReadyAt       pgtype.Timestamptz `json:"ready_at"`
+	Failed        bool               `json:"failed"`
 }
 
 type RuntimeUsageValuationHistory struct {

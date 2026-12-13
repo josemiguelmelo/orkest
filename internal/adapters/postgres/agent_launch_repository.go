@@ -90,13 +90,15 @@ func (r *AgentLaunchPostgresRepository) SaveEvent(ctx context.Context, event orc
 			return err
 		}
 	}
-	if event.Payload.TaskSessionID != "" && event.Payload.SessionID != "" {
+	if event.Payload.Usage == nil && event.Payload.TaskSessionID != "" && event.Payload.SessionID != "" {
 		if err = q.SetRuntimeSessionID(ctx, sqlc.SetRuntimeSessionIDParams{ID: event.Payload.TaskSessionID, RuntimeSessionID: event.Payload.SessionID}); err != nil {
 			return err
 		}
 	}
-	if err = persistRuntimeUsage(ctx, q, event); err != nil {
-		return fmt.Errorf("persist runtime usage: %w", err)
+	if event.Payload.Usage != nil {
+		if err = q.EnqueueRuntimeUsageProjection(ctx, sqlc.EnqueueRuntimeUsageProjectionParams{EventRunID: event.RunID, EventSequence: int64(event.Sequence)}); err != nil {
+			return fmt.Errorf("queue runtime usage: %w", err)
+		}
 	}
 	return tx.Commit(ctx)
 }

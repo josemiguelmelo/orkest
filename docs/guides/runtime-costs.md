@@ -47,12 +47,12 @@ varies by runtime and native adapter version. Context-window occupancy is not
 billable token usage. A runtime may expose tokens while its monetary cost remains
 unavailable, especially for subscription-backed execution.
 
-The initial estimate catalog covers standard OpenAI GPT-4.1 and Anthropic Claude
-Sonnet 4.5 API rules, with explicit cache categories, cache-write TTL and supported
-context limits. An estimate requires verified provider/model, token inclusion,
-tier and all relevant token categories. Unknown models or tiers produce no guessed
-price. Rates apply from the catalog's effective date; historical observations are
-never priced using a later rate without evidence.
+The estimate catalog covers standard OpenAI GPT-4.1 and Anthropic Claude Sonnet 4.5
+API rules. The production collectors currently leave the served pricing tier
+unknown, so the task page displays observed usage and available runtime-reported
+amounts. The versioned estimate path is exercised with synthetic evidence.
+Estimates require qualified provider, model, tier and token categories, including
+cache-write TTL and context limits where applicable.
 
 Infrastructure costs, budgets, invoice reconciliation, exports and workspace-wide
 dashboards are outside this feature.

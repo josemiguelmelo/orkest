@@ -34,7 +34,7 @@ func decodeCostRun(row sqlc.CostRunRowsRow) (costmodel.Run, error) {
 	if err := json.Unmarshal(row.Usage, &usage); err != nil {
 		return result, err
 	}
-	return taskcost.ProjectUsageRun(result, usage, row.Status), nil
+	return taskcost.ProjectUsageRun(result, usage, row.Status, row.PendingProjection, row.FailedProjection), nil
 }
 
 func (r *TaskCostPostgresRepository) Runs(ctx context.Context, scope costmodel.Scope, cursor string, limit int) (costmodel.RunPage, error) {
@@ -66,7 +66,12 @@ func (r *TaskCostPostgresRepository) Summary(ctx context.Context, scope costmode
 		return costmodel.Summary{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	snapshot := &TaskCostPostgresRepository{queries: r.queries.WithTx(tx)}
+	q := r.queries.WithTx(tx)
+	// These request-scoped aggregates finish faster without compiling each plan.
+	if err = q.SetTaskCostSummaryQueryOptions(ctx); err != nil {
+		return costmodel.Summary{}, err
+	}
+	snapshot := &TaskCostPostgresRepository{queries: q}
 	result, err := snapshot.summary(ctx, scope)
 	if err != nil {
 		return result, err
@@ -83,18 +88,7 @@ func (r *TaskCostPostgresRepository) summary(ctx context.Context, scope costmode
 	if err != nil {
 		return result, err
 	}
-	result = taskcost.NewUsageSummary(aggregate.RunCount, aggregate.ActiveCount, aggregate.UnavailableCount, aggregate.PartialCount)
-	amounts, err := r.queries.CostTaskAmountTotals(ctx, sqlc.CostTaskAmountTotalsParams{OrganizationID: scope.OrganizationID, WorkspaceID: scope.WorkspaceID, TaskID: scope.TaskID})
-	if err != nil {
-		return result, err
-	}
-	for _, a := range amounts {
-		v := costmodel.Amount{Amount: a.Amount, Unit: a.Unit, Source: a.Source}
-		result.Totals = append(result.Totals, v)
-		if a.Unattributed.Bool {
-			result.Unattributed = append(result.Unattributed, v)
-		}
-	}
+	result = taskcost.NewUsageSummary(aggregate.RunCount, aggregate.ActiveCount, aggregate.UnavailableCount, aggregate.PartialCount, aggregate.UsableCount, aggregate.Pending, aggregate.Failed)
 	states, err := r.queries.CostStageStates(ctx, sqlc.CostStageStatesParams{OrganizationID: scope.OrganizationID, WorkspaceID: scope.WorkspaceID, TaskID: scope.TaskID})
 	if err != nil {
 		return result, err
@@ -105,13 +99,19 @@ func (r *TaskCostPostgresRepository) summary(ctx context.Context, scope costmode
 		indexes[state.WorkflowID+"\x00"+state.StageID] = len(result.Stages)
 		result.Stages = append(result.Stages, costmodel.Stage{WorkflowID: state.WorkflowID, StageID: state.StageID, Name: state.StageName, Totals: []costmodel.Amount{}, Visits: []costmodel.Visit{}, Coverage: coverage})
 	}
-	stageAmounts, err := r.queries.CostStageAmountTotals(ctx, sqlc.CostStageAmountTotalsParams{OrganizationID: scope.OrganizationID, WorkspaceID: scope.WorkspaceID, TaskID: scope.TaskID})
+	amounts, err := r.queries.CostAmountTotals(ctx, sqlc.CostAmountTotalsParams{OrganizationID: scope.OrganizationID, WorkspaceID: scope.WorkspaceID, TaskID: scope.TaskID})
 	if err != nil {
 		return result, err
 	}
-	for _, a := range stageAmounts {
-		if i, ok := indexes[a.WorkflowID+"\x00"+a.StageID]; ok {
-			result.Stages[i].Totals = append(result.Stages[i].Totals, costmodel.Amount{Amount: a.Amount, Unit: a.Unit, Source: a.Source})
+	for _, amount := range amounts {
+		value := costmodel.Amount{Amount: amount.Amount, Unit: amount.Unit, Source: amount.Source}
+		if amount.TaskTotal {
+			result.Totals = append(result.Totals, value)
+			if amount.Unattributed {
+				result.Unattributed = append(result.Unattributed, value)
+			}
+		} else if i, ok := indexes[amount.WorkflowID+"\x00"+amount.StageID]; ok {
+			result.Stages[i].Totals = append(result.Stages[i].Totals, value)
 		}
 	}
 	visits, err := r.queries.CostVisitRows(ctx, sqlc.CostVisitRowsParams{OrganizationID: scope.OrganizationID, WorkspaceID: scope.WorkspaceID, TaskID: scope.TaskID})
