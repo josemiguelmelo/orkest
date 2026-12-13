@@ -1,0 +1,27 @@
+# All images use the same release tag in GHCR.
+imageTag: v1.0.0
+
+# Existing Secret keys: DATABASE_URL, OIDC_CLIENT_SECRET,
+# ORKEST_INTEGRATION_ENCRYPTION_KEY, ORKEST_BOOTSTRAP_ADMIN_PASSWORD.
+secretName: ""
+
+oidc:
+  issuerURL: ""
+  internalIssuerURL: ""
+
+ingress:
+  host: ""
+  tlsSecretName: ""
+  className: ""
+
+storage:
+  # Set claimName to use a pre-provisioned RWX claim; otherwise the chart creates one.
+  claimName: ""
+  storageClassName: ""
+  size: 20Gi
+
+# Secret keys must use the same names as these environment variables.
+providerEnv: []
+
+# Set true when secretName contains a CODEX_AUTH_JSON key.
+codexAuthEnabled: false
