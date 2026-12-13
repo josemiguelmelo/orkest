@@ -113,3 +113,16 @@ func TestAccountingUnavailableHistoryDoesNotAdoptCurrentRates(t *testing.T) {
 		t.Fatal("fixture did not qualify for today's rates")
 	}
 }
+
+func TestSummaryVisitLimitDoesNotChangeAccountingCoverage(t *testing.T) {
+	facts := SummaryFacts{ObservedRuns: 1, Observations: 1, Complete: 1}
+	stages := []costmodel.Stage{{WorkflowID: "workflow", StageID: "stage", Visits: []costmodel.Visit{}}}
+	visits := make([]StageVisit, SummaryVisitLimit+1)
+	for i := range visits {
+		visits[i] = StageVisit{WorkflowID: "workflow", StageID: "stage"}
+	}
+	summary := BuildCostSummary(facts, map[string]int64{"completed": 1}, stages, nil, visits)
+	if summary.Coverage != "complete" || !summary.Truncated || len(summary.Stages[0].Visits) != SummaryVisitLimit {
+		t.Fatalf("visit display limit changed accounting coverage: %s (%d visits)", summary.Coverage, len(summary.Stages[0].Visits))
+	}
+}

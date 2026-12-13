@@ -2,9 +2,14 @@ import './costs.css';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useApp } from '../../app/context';
-import type { TaskCostAmount, TaskCostRun } from '../../shared/api/generated/types.gen';
+import type {
+  TaskCostAmount,
+  TaskCostRun,
+  TaskCostStage,
+} from '../../shared/api/generated/types.gen';
 import {
   taskCostsQuery,
+  taskCostVisitsQuery,
   taskCostRunsQuery,
   taskCostObservationsQuery,
 } from '../../shared/api/queries';
@@ -55,6 +60,12 @@ function usageReason(reason: string): string {
     unsupported_runtime: 'This runtime does not expose supported usage details.',
     unsupported_token_semantics: 'The available token counts do not establish billable usage.',
     incomplete_token_categories: 'Some token categories needed for pricing are unavailable.',
+    cumulative_source_order_unknown:
+      'The runtime did not provide an order for these session readings.',
+    invalid_usage:
+      'This reading could not be accounted for because required usage data was missing or invalid.',
+    projection_timeout: 'Accounting for this reading timed out after repeated attempts.',
+    projection_retry_exhausted: 'Accounting for this reading failed after repeated attempts.',
     unknown_pricing_tier: 'The pricing tier could not be established.',
   };
   return descriptions[reason] ?? 'Some usage details could not be established reliably.';
@@ -74,6 +85,7 @@ export function TaskCosts({ taskID, runState }: { taskID: string; runState: stri
     if (query.dataUpdatedAt > 0 && query.dataUpdatedAt !== previous.current.dataUpdatedAt) {
       previous.current.dataUpdatedAt = query.dataUpdatedAt;
       void client.invalidateQueries({ queryKey: [...options.queryKey, 'runs'] });
+      void client.invalidateQueries({ queryKey: [...options.queryKey, 'visits'] });
     }
   }, [runState, client, options.queryKey, query.dataUpdatedAt, query.isFetched]);
   const [details, setDetails] = useState(false);
@@ -120,23 +132,7 @@ export function TaskCosts({ taskID, runState }: { taskID: string; runState: stri
                   {query.data.stages.map((stage) => (
                     <tr key={`${stage.workflowId}:${stage.stageId}`}>
                       <th scope="row">
-                        <details>
-                          <summary>
-                            {stage.name || 'Historical stage'} · {stage.visits.length}{' '}
-                            {query.data.truncated ? 'displayed ' : ''}
-                            {stage.visits.length === 1 ? 'visit' : 'visits'}
-                          </summary>
-                          <ul>
-                            {stage.visits.map((visit) => (
-                              <li key={visit.stageVersion}>
-                                Visit {visit.stageVersion} · {visit.name || stage.name} ·{' '}
-                                {visit.runCount} {visit.runCount === 1 ? 'run' : 'runs'}
-                                <Amounts amounts={visit.totals} />
-                                <Coverage value={visit.coverage} />
-                              </li>
-                            ))}
-                          </ul>
-                        </details>
+                        <StageVisits taskID={taskID} stage={stage} />
                       </th>
                       <td>
                         <Amounts amounts={stage.totals} />
@@ -168,6 +164,54 @@ export function TaskCosts({ taskID, runState }: { taskID: string; runState: stri
     </section>
   );
 }
+function StageVisits({ taskID, stage }: { taskID: string; stage: TaskCostStage }) {
+  const [open, setOpen] = useState(false);
+  const count = stage.visitCount ?? stage.visits.length;
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>
+        {stage.name || 'Historical stage'} · {count} {count === 1 ? 'visit' : 'visits'}
+      </summary>
+      {open && <VisitPage taskID={taskID} stage={stage} />}
+    </details>
+  );
+}
+
+function VisitPage({ taskID, stage }: { taskID: string; stage: TaskCostStage }) {
+  const { scope } = useApp();
+  const [cursor, setCursor] = useState('');
+  const query = useQuery(
+    taskCostVisitsQuery(scope, taskID, stage.workflowId, stage.stageId, cursor),
+  );
+  if (query.isPending) return <Loading />;
+  if (query.isError) return <ErrorState error={query.error} />;
+  return (
+    <>
+      {query.data.visits.length === 0 && <p>No visits recorded.</p>}
+      <ul>
+        {query.data.visits.map((visit) => (
+          <li key={visit.stageVersion}>
+            Visit {visit.stageVersion} · {visit.name || stage.name} · {visit.runCount}{' '}
+            {visit.runCount === 1 ? 'run' : 'runs'}
+            <Amounts amounts={visit.totals} />
+            <Coverage value={visit.coverage} />
+          </li>
+        ))}
+      </ul>
+      {cursor && (
+        <Button variant="ghost" onClick={() => setCursor('')}>
+          First visits
+        </Button>
+      )}
+      {query.data.nextCursor && (
+        <Button variant="ghost" onClick={() => setCursor(query.data.nextCursor ?? '')}>
+          Next visits
+        </Button>
+      )}
+    </>
+  );
+}
+
 function CostRuns({ taskID }: { taskID: string }) {
   const { scope } = useApp();
   const [cursor, setCursor] = useState('');
@@ -230,6 +274,25 @@ function RunCost({ taskID, run }: { taskID: string; run: TaskCostRun }) {
     </details>
   );
 }
+function reportedSessionAmount(payload: unknown): string | undefined {
+  if (
+    typeof payload === 'object' &&
+    payload !== null &&
+    'scope' in payload &&
+    payload.scope === 'session' &&
+    'semantics' in payload &&
+    payload.semantics === 'cumulative' &&
+    !('sourceSequence' in payload) &&
+    'amount' in payload &&
+    typeof payload.amount === 'string' &&
+    'unit' in payload &&
+    typeof payload.unit === 'string'
+  ) {
+    return `${payload.unit} ${payload.amount}`;
+  }
+  return undefined;
+}
+
 function CostEvidence({ taskID, runID }: { taskID: string; runID: string }) {
   const { scope } = useApp();
   const [cursor, setCursor] = useState('');
@@ -240,26 +303,35 @@ function CostEvidence({ taskID, runID }: { taskID: string; runID: string }) {
     <div>
       <h4>Usage evidence</h4>
       {query.data.observations.length === 0 && <p>No structured usage evidence available.</p>}
-      {query.data.observations.map((observation) => (
-        <div key={observation.id}>
-          <p>
-            {observation.source} · {observation.observationId} · revision {observation.revision}
-          </p>
-          <Coverage value={observation.coverage} />
-          {observation.reason && <p>{usageReason(observation.reason)}</p>}
-          {observation.valuations.map((valuation, index) => (
-            <p key={`${valuation.source}:${index}`}>
-              {valuation.source} ·{' '}
-              {valuation.amount !== undefined && valuation.unit
-                ? `${valuation.unit} ${valuation.amount}`
-                : 'Cost unavailable'}
-              {valuation.rateVersion ? ` · rate ${valuation.rateVersion}` : ''}
-              {valuation.effectiveDate ? ` · effective ${valuation.effectiveDate}` : ''}
-              {valuation.reason ? ` · ${usageReason(valuation.reason)}` : ''}
+      {query.data.observations.map((observation) => {
+        const sessionAmount = reportedSessionAmount(observation.payload);
+        return (
+          <div key={observation.id}>
+            <p>
+              {observation.source} · {observation.observationId} · revision {observation.revision}
             </p>
-          ))}
-        </div>
-      ))}
+            <Coverage value={observation.coverage} />
+            {sessionAmount && (
+              <p>
+                Session total reported by the runtime · {sessionAmount}. The runtime did not provide
+                enough information to calculate a cost for each run.
+              </p>
+            )}
+            {observation.reason && <p>{usageReason(observation.reason)}</p>}
+            {observation.valuations.map((valuation, index) => (
+              <p key={`${valuation.source}:${index}`}>
+                {valuation.source} ·{' '}
+                {valuation.amount !== undefined && valuation.unit
+                  ? `${valuation.unit} ${valuation.amount}`
+                  : 'Cost unavailable'}
+                {valuation.rateVersion ? ` · rate ${valuation.rateVersion}` : ''}
+                {valuation.effectiveDate ? ` · effective ${valuation.effectiveDate}` : ''}
+                {valuation.reason ? ` · ${usageReason(valuation.reason)}` : ''}
+              </p>
+            ))}
+          </div>
+        );
+      })}
       {cursor && (
         <Button variant="ghost" onClick={() => setCursor('')}>
           First evidence page

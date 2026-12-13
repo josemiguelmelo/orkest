@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"regexp"
 
 	"github.com/josemiguelmelo/orkest/internal/agentctl/interaction"
@@ -72,6 +73,12 @@ func (c *client) usageNotification(raw json.RawMessage) (bool, error) {
 		}
 	}
 	return true, sink.Usage(observation)
+}
+
+func logUsageFailure(err error) {
+	if err != nil {
+		slog.Warn("runtime usage could not be recorded", "error_type", fmt.Sprintf("%T", err))
+	}
 }
 
 func (c *client) promptUsage(sessionID string, raw json.RawMessage) error {

@@ -71,18 +71,11 @@ func (q *Queries) CompleteRuntimeUsageProjection(ctx context.Context, id int64) 
 }
 
 const costAmountTotals = `-- name: CostAmountTotals :many
-WITH amounts AS (
- SELECT a.workflow_id,a.stage_id,(v->>'unit')::text AS unit,(v->>'source')::text AS source,
- (v->>'amount')::numeric AS amount,(l.run_id IS NULL OR a.run_id IS NULL) AS unattributed
- FROM runtime_usage_ledger l JOIN runtime_usage_observations o ON o.id=l.observation_id
- LEFT JOIN task_run_cost_attribution a ON a.run_id=l.run_id
- CROSS JOIN LATERAL jsonb_array_elements(l.valuations) v
- WHERE o.organization_id=$1 AND o.workspace_id=$2 AND o.task_id=$3 AND v->>'amount' IS NOT NULL AND v->>'unit' IS NOT NULL
-)
 SELECT COALESCE(a.workflow_id,'')::text AS workflow_id,COALESCE(a.stage_id,'')::text AS stage_id,
  a.unit,a.source,sum(a.amount)::text AS amount,COALESCE(a.unattributed,false)::boolean AS unattributed,
  (GROUPING(a.workflow_id)=1)::boolean AS task_total
-FROM amounts a
+FROM task_cost_amount_totals a
+WHERE a.organization_id=$1 AND a.workspace_id=$2 AND a.task_id=$3 AND a.entries>0
 GROUP BY GROUPING SETS ((a.unit,a.source,a.unattributed),(a.workflow_id,a.stage_id,a.unit,a.source))
 `
 
@@ -131,20 +124,34 @@ func (q *Queries) CostAmountTotals(ctx context.Context, arg CostAmountTotalsPara
 }
 
 const costObservationRows = `-- name: CostObservationRows :many
-SELECT o.id,l.run_id,o.source,o.observation_id,o.revision,o.payload,COALESCE(l.valuations,'[]'::jsonb)::jsonb AS valuations,COALESCE(l.coverage,'superseded')::text AS coverage,COALESCE(l.reason,'')::text AS reason
-FROM runtime_usage_observations o LEFT JOIN runtime_usage_ledger l ON l.observation_id=o.id
-JOIN agent_launches launch ON launch.run_id=o.transport_run_id
-WHERE o.organization_id=$1 AND o.workspace_id=$2 AND o.task_id=$3 AND (l.run_id=$4::text OR (l.run_id IS NULL AND o.transport_run_id=$4::text)) AND o.id>$5::bigint
-ORDER BY o.id LIMIT $6
+WITH evidence AS (
+ SELECT o.id,l.run_id,o.source,o.observation_id,o.revision,o.payload,COALESCE(l.valuations,'[]'::jsonb)::jsonb AS valuations,
+        COALESCE(l.coverage,'superseded')::text AS coverage,COALESCE(l.reason,'')::text AS reason
+ FROM runtime_usage_observations o LEFT JOIN runtime_usage_ledger l ON l.observation_id=o.id
+ WHERE o.organization_id=$1 AND o.workspace_id=$2 AND o.task_id=$3
+   AND (l.run_id=$5::text OR (l.run_id IS NULL AND o.transport_run_id=$5::text))
+   AND o.id>$6::bigint
+ ORDER BY o.id LIMIT $4
+), failures AS (
+ SELECT COALESCE(j.failure_evidence_id,0)::bigint AS id,j.run_id,'usage_projection'::text AS source,
+        j.sequence::text AS observation_id,0::bigint AS revision,'{}'::jsonb AS payload,
+        '[]'::jsonb AS valuations,'unavailable'::text AS coverage,j.failure_reason AS reason
+ FROM runtime_usage_projection_jobs j JOIN agent_launches a ON a.run_id=j.run_id
+ WHERE a.organization_id=$1 AND a.workspace_id=$2 AND a.task_id=$3 AND j.run_id=$5::text
+   AND j.failed AND j.failure_evidence_id>$6::bigint
+ ORDER BY j.failure_evidence_id LIMIT $4
+)
+SELECT id, run_id, source, observation_id, revision, payload, valuations, coverage, reason FROM evidence UNION ALL SELECT id, run_id, source, observation_id, revision, payload, valuations, coverage, reason FROM failures
+ORDER BY id LIMIT $4
 `
 
 type CostObservationRowsParams struct {
 	OrganizationID string `json:"organization_id"`
 	WorkspaceID    string `json:"workspace_id"`
 	TaskID         string `json:"task_id"`
+	MaxRows        int32  `json:"max_rows"`
 	RunID          string `json:"run_id"`
 	AfterID        int64  `json:"after_id"`
-	MaxRows        int32  `json:"max_rows"`
 }
 
 type CostObservationRowsRow struct {
@@ -164,9 +171,9 @@ func (q *Queries) CostObservationRows(ctx context.Context, arg CostObservationRo
 		arg.OrganizationID,
 		arg.WorkspaceID,
 		arg.TaskID,
+		arg.MaxRows,
 		arg.RunID,
 		arg.AfterID,
-		arg.MaxRows,
 	)
 	if err != nil {
 		return nil, err
@@ -198,13 +205,14 @@ func (q *Queries) CostObservationRows(ctx context.Context, arg CostObservationRo
 
 const costRunRows = `-- name: CostRunRows :many
 WITH run_page AS MATERIALIZED (
- SELECT x.run_id,x.task_session_id,x.status,x.created_at FROM agent_launches x
+ SELECT x.run_id,x.task_session_id,x.status,x.created_at,x.organization_id,x.workspace_id,x.task_id FROM agent_launches x
  WHERE x.organization_id=$1 AND x.workspace_id=$2 AND x.task_id=$3 AND ($4::text='' OR x.run_id>$4::text)
  ORDER BY x.run_id LIMIT $5
 )
 SELECT l.run_id,l.task_session_id,l.status,l.created_at,a.workflow_id,a.stage_id,a.stage_version,a.stage_name,
 EXISTS(SELECT 1 FROM runtime_usage_projection_jobs j WHERE j.run_id=l.run_id AND NOT j.failed)::boolean AS pending_projection,
 EXISTS(SELECT 1 FROM runtime_usage_projection_jobs j WHERE j.run_id=l.run_id AND j.failed)::boolean AS failed_projection,
+COALESCE(e.unallocated,0)::bigint AS unallocated,
 COALESCE((SELECT jsonb_build_array(jsonb_build_object(
  'normalized',jsonb_build_object('runtime',CASE WHEN count(DISTINCT u.normalized->>'runtime')=0 THEN '' WHEN count(DISTINCT u.normalized->>'runtime')=1 THEN max(u.normalized->>'runtime') ELSE 'multiple' END,
  'provider',CASE WHEN count(DISTINCT u.normalized->>'provider')=0 THEN '' WHEN count(DISTINCT u.normalized->>'provider')=1 THEN max(u.normalized->>'provider') ELSE 'multiple' END,
@@ -212,12 +220,11 @@ COALESCE((SELECT jsonb_build_array(jsonb_build_object(
  'tokens',jsonb_strip_nulls(jsonb_build_object('input',sum((u.normalized->'tokens'->>'input')::bigint),'output',sum((u.normalized->'tokens'->>'output')::bigint),'cacheRead',sum((u.normalized->'tokens'->>'cacheRead')::bigint),'cacheWrite',sum((u.normalized->'tokens'->>'cacheWrite')::bigint),'reasoning',sum((u.normalized->'tokens'->>'reasoning')::bigint)))),
  'valuations',COALESCE((SELECT jsonb_agg(jsonb_build_object('amount',totals.amount,'unit',totals.unit,'source',totals.source)) FROM (
  SELECT sum((v->>'amount')::numeric)::text AS amount,(v->>'unit')::text AS unit,(v->>'source')::text AS source FROM runtime_usage_ledger ul CROSS JOIN LATERAL jsonb_array_elements(ul.valuations) v WHERE ul.run_id=l.run_id AND v->>'amount' IS NOT NULL GROUP BY v->>'unit',v->>'source') totals),'[]'::jsonb),
- 'coverage',CASE WHEN bool_and(u.coverage='complete') AND NOT EXISTS(
- SELECT 1 FROM runtime_usage_ledger pending JOIN runtime_usage_observations evidence ON evidence.id=pending.observation_id
- WHERE pending.run_id IS NULL AND evidence.transport_run_id=l.run_id
- ) THEN 'complete' ELSE 'partial' END))
+ 'coverage',CASE WHEN bool_and(u.coverage='complete') THEN 'complete' ELSE 'partial' END))
  FROM runtime_usage_ledger u WHERE u.run_id=l.run_id HAVING count(*)>0),'[]'::jsonb)::jsonb AS usage
 FROM run_page l LEFT JOIN task_run_cost_attribution a ON a.run_id=l.run_id
+LEFT JOIN task_cost_evidence_totals e
+ON e.organization_id=l.organization_id AND e.workspace_id=l.workspace_id AND e.task_id=l.task_id AND e.run_id=l.run_id
 ORDER BY l.run_id
 `
 
@@ -240,6 +247,7 @@ type CostRunRowsRow struct {
 	StageName         pgtype.Text        `json:"stage_name"`
 	PendingProjection bool               `json:"pending_projection"`
 	FailedProjection  bool               `json:"failed_projection"`
+	Unallocated       int64              `json:"unallocated"`
 	Usage             []byte             `json:"usage"`
 }
 
@@ -269,6 +277,7 @@ func (q *Queries) CostRunRows(ctx context.Context, arg CostRunRowsParams) ([]Cos
 			&i.StageName,
 			&i.PendingProjection,
 			&i.FailedProjection,
+			&i.Unallocated,
 			&i.Usage,
 		); err != nil {
 			return nil, err
@@ -282,14 +291,24 @@ func (q *Queries) CostRunRows(ctx context.Context, arg CostRunRowsParams) ([]Cos
 }
 
 const costStageStates = `-- name: CostStageStates :many
-SELECT a.workflow_id,a.stage_id,max(a.stage_name)::text AS stage_name,
-bool_and(COALESCE(u.coverage='complete',false) AND NOT EXISTS(
- SELECT 1 FROM runtime_usage_ledger pending JOIN runtime_usage_observations evidence ON evidence.id=pending.observation_id
- WHERE pending.run_id IS NULL AND evidence.transport_run_id=a.run_id
-) AND NOT EXISTS(SELECT 1 FROM runtime_usage_projection_jobs j WHERE j.run_id=a.run_id))::boolean AS complete
-FROM task_run_cost_attribution a LEFT JOIN runtime_usage_ledger u ON u.run_id=a.run_id
-WHERE a.organization_id=$1 AND a.workspace_id=$2 AND a.task_id=$3
-GROUP BY a.workflow_id,a.stage_id ORDER BY a.workflow_id,a.stage_id
+WITH jobs AS (
+ SELECT a.workflow_id,a.stage_id,count(*)::bigint AS with_jobs
+ FROM runtime_usage_projection_jobs j JOIN task_run_cost_attribution a ON a.run_id=j.run_id
+ WHERE j.organization_id=$1 AND j.workspace_id=$2 AND j.task_id=$3
+ GROUP BY a.workflow_id,a.stage_id
+)
+SELECT a.workflow_id,a.stage_id,a.visits AS visit_count,
+       COALESCE((SELECT h.stage_name FROM task_run_cost_attribution h
+        WHERE h.organization_id=a.organization_id AND h.workspace_id=a.workspace_id AND h.task_id=a.task_id
+          AND h.workflow_id=a.workflow_id AND h.stage_id=a.stage_id ORDER BY h.stage_name DESC LIMIT 1),'')::text AS stage_name,
+       (a.runs-COALESCE(e.observed_runs,0))::bigint AS no_observations,
+       COALESCE(e.incomplete,0)::bigint AS incomplete,COALESCE(e.unallocated,0)::bigint AS unallocated,
+       COALESCE(jobs.with_jobs,0)::bigint AS with_jobs
+FROM task_cost_stage_counts a LEFT JOIN task_cost_stage_evidence_totals e
+USING(organization_id,workspace_id,task_id,workflow_id,stage_id)
+LEFT JOIN jobs ON jobs.workflow_id=a.workflow_id AND jobs.stage_id=a.stage_id
+WHERE a.organization_id=$1 AND a.workspace_id=$2 AND a.task_id=$3 AND a.runs>0
+ORDER BY a.workflow_id,a.stage_id
 `
 
 type CostStageStatesParams struct {
@@ -299,10 +318,14 @@ type CostStageStatesParams struct {
 }
 
 type CostStageStatesRow struct {
-	WorkflowID string `json:"workflow_id"`
-	StageID    string `json:"stage_id"`
-	StageName  string `json:"stage_name"`
-	Complete   bool   `json:"complete"`
+	WorkflowID     string `json:"workflow_id"`
+	StageID        string `json:"stage_id"`
+	VisitCount     int64  `json:"visit_count"`
+	StageName      string `json:"stage_name"`
+	NoObservations int64  `json:"no_observations"`
+	Incomplete     int64  `json:"incomplete"`
+	Unallocated    int64  `json:"unallocated"`
+	WithJobs       int64  `json:"with_jobs"`
 }
 
 func (q *Queries) CostStageStates(ctx context.Context, arg CostStageStatesParams) ([]CostStageStatesRow, error) {
@@ -317,8 +340,12 @@ func (q *Queries) CostStageStates(ctx context.Context, arg CostStageStatesParams
 		if err := rows.Scan(
 			&i.WorkflowID,
 			&i.StageID,
+			&i.VisitCount,
 			&i.StageName,
-			&i.Complete,
+			&i.NoObservations,
+			&i.Incomplete,
+			&i.Unallocated,
+			&i.WithJobs,
 		); err != nil {
 			return nil, err
 		}
@@ -331,24 +358,19 @@ func (q *Queries) CostStageStates(ctx context.Context, arg CostStageStatesParams
 }
 
 const costTaskAggregate = `-- name: CostTaskAggregate :one
-WITH scoped_runs AS MATERIALIZED (
- SELECT x.run_id,x.status FROM agent_launches x WHERE x.organization_id=$1 AND x.workspace_id=$2 AND x.task_id=$3
-), run_states AS (
- SELECT count(*)::bigint AS run_count,
- count(*) FILTER(WHERE r.status NOT IN ('completed','failed'))::bigint AS active_count,
- count(*) FILTER(WHERE NOT EXISTS(SELECT 1 FROM runtime_usage_ledger u WHERE u.run_id=r.run_id))::bigint AS unavailable_count
- FROM scoped_runs r
-), jobs AS (
- SELECT count(*) FILTER(WHERE NOT j.failed)::bigint AS pending, count(*) FILTER(WHERE j.failed)::bigint AS failed
- FROM scoped_runs r JOIN runtime_usage_projection_jobs j ON j.run_id=r.run_id
-), evidence AS (
- SELECT count(*) FILTER(WHERE l.coverage<>'complete' OR l.run_id IS NULL OR a.run_id IS NULL)::bigint AS partial_count,
- count(*) FILTER(WHERE l.coverage<>'unavailable')::bigint AS usable_count
- FROM runtime_usage_ledger l JOIN runtime_usage_observations o ON o.id=l.observation_id
- LEFT JOIN task_run_cost_attribution a ON a.run_id=l.run_id
- WHERE o.organization_id=$1 AND o.workspace_id=$2 AND o.task_id=$3
+WITH jobs AS (
+ SELECT count(*) FILTER(WHERE NOT failed)::bigint AS pending, count(*) FILTER(WHERE failed)::bigint AS failed
+ FROM runtime_usage_projection_jobs WHERE organization_id=$1 AND workspace_id=$2 AND task_id=$3
+), launches AS (
+ SELECT COALESCE(jsonb_object_agg(status,runs),'{}'::jsonb)::jsonb AS run_counts
+ FROM task_cost_run_counts WHERE organization_id=$1 AND workspace_id=$2 AND task_id=$3
 )
-SELECT run_states.run_count, run_states.active_count, run_states.unavailable_count,jobs.pending, jobs.failed,evidence.partial_count, evidence.usable_count FROM run_states CROSS JOIN jobs CROSS JOIN evidence
+SELECT launches.run_counts,jobs.pending, jobs.failed,COALESCE(e.observed_runs,0)::bigint AS observed_runs,
+       COALESCE(e.observations,0)::bigint AS observations,
+       COALESCE(e.complete,0)::bigint AS complete,COALESCE(e.unavailable,0)::bigint AS unavailable,
+       COALESCE(e.without_stage,0)::bigint AS without_stage
+FROM jobs CROSS JOIN launches LEFT JOIN task_cost_evidence_totals e
+ON e.organization_id=$1 AND e.workspace_id=$2 AND e.task_id=$3 AND e.run_id=''
 `
 
 type CostTaskAggregateParams struct {
@@ -358,117 +380,105 @@ type CostTaskAggregateParams struct {
 }
 
 type CostTaskAggregateRow struct {
-	RunCount         int64 `json:"run_count"`
-	ActiveCount      int64 `json:"active_count"`
-	UnavailableCount int64 `json:"unavailable_count"`
-	Pending          int64 `json:"pending"`
-	Failed           int64 `json:"failed"`
-	PartialCount     int64 `json:"partial_count"`
-	UsableCount      int64 `json:"usable_count"`
+	RunCounts    []byte `json:"run_counts"`
+	Pending      int64  `json:"pending"`
+	Failed       int64  `json:"failed"`
+	ObservedRuns int64  `json:"observed_runs"`
+	Observations int64  `json:"observations"`
+	Complete     int64  `json:"complete"`
+	Unavailable  int64  `json:"unavailable"`
+	WithoutStage int64  `json:"without_stage"`
 }
 
 func (q *Queries) CostTaskAggregate(ctx context.Context, arg CostTaskAggregateParams) (CostTaskAggregateRow, error) {
 	row := q.db.QueryRow(ctx, costTaskAggregate, arg.OrganizationID, arg.WorkspaceID, arg.TaskID)
 	var i CostTaskAggregateRow
 	err := row.Scan(
-		&i.RunCount,
-		&i.ActiveCount,
-		&i.UnavailableCount,
+		&i.RunCounts,
 		&i.Pending,
 		&i.Failed,
-		&i.PartialCount,
-		&i.UsableCount,
+		&i.ObservedRuns,
+		&i.Observations,
+		&i.Complete,
+		&i.Unavailable,
+		&i.WithoutStage,
 	)
 	return i, err
 }
 
-const costUnattributedRows = `-- name: CostUnattributedRows :many
-SELECT l.normalized,l.valuations,l.coverage FROM runtime_usage_ledger l JOIN runtime_usage_observations o ON o.id=l.observation_id
-WHERE o.organization_id=$1 AND o.workspace_id=$2 AND o.task_id=$3 AND l.run_id IS NULL ORDER BY o.id LIMIT 1001
-`
-
-type CostUnattributedRowsParams struct {
-	OrganizationID string `json:"organization_id"`
-	WorkspaceID    string `json:"workspace_id"`
-	TaskID         string `json:"task_id"`
-}
-
-type CostUnattributedRowsRow struct {
-	Normalized []byte `json:"normalized"`
-	Valuations []byte `json:"valuations"`
-	Coverage   string `json:"coverage"`
-}
-
-func (q *Queries) CostUnattributedRows(ctx context.Context, arg CostUnattributedRowsParams) ([]CostUnattributedRowsRow, error) {
-	rows, err := q.db.Query(ctx, costUnattributedRows, arg.OrganizationID, arg.WorkspaceID, arg.TaskID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []CostUnattributedRowsRow
-	for rows.Next() {
-		var i CostUnattributedRowsRow
-		if err := rows.Scan(&i.Normalized, &i.Valuations, &i.Coverage); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
 const costVisitRows = `-- name: CostVisitRows :many
 WITH visits AS MATERIALIZED (
- SELECT a.workflow_id,a.stage_id,a.stage_version,max(a.stage_name)::text AS stage_name,
- count(*)::bigint AS run_count
- FROM task_run_cost_attribution a
+ SELECT a.workflow_id,a.stage_id,a.stage_version,a.runs AS run_count
+ FROM task_cost_visit_run_counts a
+ WHERE a.organization_id=$1 AND a.workspace_id=$2 AND a.task_id=$3 AND a.runs>0
+   AND ($4::text='' OR (a.workflow_id=$4::text AND a.stage_id=$5::text))
+   AND ($6::bigint IS NULL OR a.stage_version>$6::bigint)
+ ORDER BY a.workflow_id,a.stage_id,a.stage_version LIMIT $7
+), selected_runs AS MATERIALIZED (
+ SELECT a.run_id, a.organization_id, a.workspace_id, a.task_id, a.workflow_id, a.stage_id, a.stage_version, a.stage_name, a.initial_command_id FROM visits JOIN task_run_cost_attribution a USING(workflow_id,stage_id,stage_version)
  WHERE a.organization_id=$1 AND a.workspace_id=$2 AND a.task_id=$3
+), facts AS (
+ SELECT a.workflow_id,a.stage_id,a.stage_version,max(a.stage_name)::text AS stage_name,
+        count(*) FILTER(WHERE COALESCE(e.observations,0)=0)::bigint AS no_observations,
+        COALESCE(sum(e.observations-e.complete),0)::bigint AS incomplete,
+        COALESCE(sum(e.unallocated),0)::bigint AS unallocated,
+        count(*) FILTER(WHERE EXISTS(SELECT 1 FROM runtime_usage_projection_jobs j WHERE j.run_id=a.run_id))::bigint AS with_jobs
+ FROM selected_runs a LEFT JOIN task_cost_evidence_totals e
+ ON e.organization_id=a.organization_id AND e.workspace_id=a.workspace_id AND e.task_id=a.task_id AND e.run_id=a.run_id
  GROUP BY a.workflow_id,a.stage_id,a.stage_version
- ORDER BY a.workflow_id,a.stage_id,a.stage_version LIMIT 1001
 ), amounts AS (
  SELECT a.workflow_id,a.stage_id,a.stage_version,
- sum((v->>'amount')::numeric)::text AS amount,(v->>'unit')::text AS unit,(v->>'source')::text AS source,
- bool_and(COALESCE(l.coverage='complete',false) AND NOT EXISTS(
-  SELECT 1 FROM runtime_usage_ledger pending JOIN runtime_usage_observations evidence ON evidence.id=pending.observation_id
-  WHERE pending.run_id IS NULL AND evidence.transport_run_id=a.run_id
- ) AND NOT EXISTS(SELECT 1 FROM runtime_usage_projection_jobs j WHERE j.run_id=a.run_id))::boolean AS complete
- FROM visits
- JOIN task_run_cost_attribution a USING(workflow_id,stage_id,stage_version)
- LEFT JOIN runtime_usage_ledger l ON l.run_id=a.run_id
- LEFT JOIN LATERAL jsonb_array_elements(l.valuations) v ON true
- WHERE a.organization_id=$1 AND a.workspace_id=$2 AND a.task_id=$3
+        sum((v->>'amount')::numeric)::text AS amount,(v->>'unit')::text AS unit,(v->>'source')::text AS source
+ FROM selected_runs a JOIN runtime_usage_ledger l ON l.run_id=a.run_id
+ CROSS JOIN LATERAL jsonb_array_elements(l.valuations) v
+ WHERE v->>'amount' IS NOT NULL AND v->>'unit' IS NOT NULL
  GROUP BY a.workflow_id,a.stage_id,a.stage_version,v->>'unit',v->>'source'
 ), totals AS (
- SELECT a.workflow_id,a.stage_id,a.stage_version,bool_and(a.complete)::boolean AS complete,
- jsonb_agg(jsonb_build_object('amount',a.amount,'unit',a.unit,'source',a.source))
- FILTER (WHERE a.amount IS NOT NULL AND a.unit IS NOT NULL) AS amounts
+ SELECT a.workflow_id,a.stage_id,a.stage_version,
+        jsonb_agg(jsonb_build_object('amount',a.amount,'unit',a.unit,'source',a.source)) AS amounts
  FROM amounts a GROUP BY a.workflow_id,a.stage_id,a.stage_version
 )
-SELECT visits.workflow_id, visits.stage_id, visits.stage_version, visits.stage_name, visits.run_count,COALESCE(totals.complete,false)::boolean AS complete,COALESCE(totals.amounts,'[]'::jsonb)::jsonb AS totals
-FROM visits LEFT JOIN totals USING(workflow_id,stage_id,stage_version)
+SELECT visits.workflow_id, visits.stage_id, visits.stage_version, visits.run_count,facts.stage_name,COALESCE(facts.no_observations,0)::bigint AS no_observations,
+       COALESCE(facts.incomplete,0)::bigint AS incomplete,COALESCE(facts.unallocated,0)::bigint AS unallocated,
+       COALESCE(facts.with_jobs,0)::bigint AS with_jobs,COALESCE(totals.amounts,'[]'::jsonb)::jsonb AS totals
+FROM visits JOIN facts USING(workflow_id,stage_id,stage_version)
+LEFT JOIN totals USING(workflow_id,stage_id,stage_version)
 ORDER BY visits.workflow_id,visits.stage_id,visits.stage_version
 `
 
 type CostVisitRowsParams struct {
-	OrganizationID string `json:"organization_id"`
-	WorkspaceID    string `json:"workspace_id"`
-	TaskID         string `json:"task_id"`
+	OrganizationID string      `json:"organization_id"`
+	WorkspaceID    string      `json:"workspace_id"`
+	TaskID         string      `json:"task_id"`
+	WorkflowID     string      `json:"workflow_id"`
+	StageID        string      `json:"stage_id"`
+	AfterVersion   pgtype.Int8 `json:"after_version"`
+	MaxRows        int32       `json:"max_rows"`
 }
 
 type CostVisitRowsRow struct {
-	WorkflowID   string `json:"workflow_id"`
-	StageID      string `json:"stage_id"`
-	StageVersion int64  `json:"stage_version"`
-	StageName    string `json:"stage_name"`
-	RunCount     int64  `json:"run_count"`
-	Complete     bool   `json:"complete"`
-	Totals       []byte `json:"totals"`
+	WorkflowID     string `json:"workflow_id"`
+	StageID        string `json:"stage_id"`
+	StageVersion   int64  `json:"stage_version"`
+	RunCount       int64  `json:"run_count"`
+	StageName      string `json:"stage_name"`
+	NoObservations int64  `json:"no_observations"`
+	Incomplete     int64  `json:"incomplete"`
+	Unallocated    int64  `json:"unallocated"`
+	WithJobs       int64  `json:"with_jobs"`
+	Totals         []byte `json:"totals"`
 }
 
 func (q *Queries) CostVisitRows(ctx context.Context, arg CostVisitRowsParams) ([]CostVisitRowsRow, error) {
-	rows, err := q.db.Query(ctx, costVisitRows, arg.OrganizationID, arg.WorkspaceID, arg.TaskID)
+	rows, err := q.db.Query(ctx, costVisitRows,
+		arg.OrganizationID,
+		arg.WorkspaceID,
+		arg.TaskID,
+		arg.WorkflowID,
+		arg.StageID,
+		arg.AfterVersion,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -480,9 +490,12 @@ func (q *Queries) CostVisitRows(ctx context.Context, arg CostVisitRowsParams) ([
 			&i.WorkflowID,
 			&i.StageID,
 			&i.StageVersion,
-			&i.StageName,
 			&i.RunCount,
-			&i.Complete,
+			&i.StageName,
+			&i.NoObservations,
+			&i.Incomplete,
+			&i.Unallocated,
+			&i.WithJobs,
 			&i.Totals,
 		); err != nil {
 			return nil, err
@@ -496,19 +509,28 @@ func (q *Queries) CostVisitRows(ctx context.Context, arg CostVisitRowsParams) ([
 }
 
 const deferRuntimeUsageProjection = `-- name: DeferRuntimeUsageProjection :exec
-UPDATE runtime_usage_projection_jobs SET attempts=attempts+1,failed=$2,
-ready_at=now()+make_interval(secs=>$3::double precision)
-WHERE id=$1
+UPDATE runtime_usage_projection_jobs SET attempts=attempts+1,failed=$1::text<>'',
+failure_reason=$1::text,
+failure_evidence_id=CASE WHEN $1::text<>'' THEN
+  nextval(pg_get_serial_sequence('runtime_usage_observations','id')) ELSE NULL END,
+ready_at=now()+make_interval(secs=>$2::double precision)
+WHERE id=$3 AND attempts=$4 AND NOT failed
 `
 
 type DeferRuntimeUsageProjectionParams struct {
-	ID           int64   `json:"id"`
-	Failed       bool    `json:"failed"`
-	DelaySeconds float64 `json:"delay_seconds"`
+	FailureReason    string  `json:"failure_reason"`
+	DelaySeconds     float64 `json:"delay_seconds"`
+	ID               int64   `json:"id"`
+	PreviousAttempts int32   `json:"previous_attempts"`
 }
 
 func (q *Queries) DeferRuntimeUsageProjection(ctx context.Context, arg DeferRuntimeUsageProjectionParams) error {
-	_, err := q.db.Exec(ctx, deferRuntimeUsageProjection, arg.ID, arg.Failed, arg.DelaySeconds)
+	_, err := q.db.Exec(ctx, deferRuntimeUsageProjection,
+		arg.FailureReason,
+		arg.DelaySeconds,
+		arg.ID,
+		arg.PreviousAttempts,
+	)
 	return err
 }
 
@@ -564,24 +586,53 @@ func (q *Queries) EnqueueRuntimeUsageProjection(ctx context.Context, arg Enqueue
 	return err
 }
 
-const failedUsageProjectionBefore = `-- name: FailedUsageProjectionBefore :one
-SELECT EXISTS (
- SELECT 1 FROM runtime_usage_projection_jobs
- WHERE task_session_id=$1 AND failed AND id > $2 AND id < $3
-)
+const failedUsageProjectionBefore = `-- name: FailedUsageProjectionBefore :many
+SELECT COALESCE(e.event->'usage','{}'::jsonb)::jsonb AS usage
+FROM runtime_usage_projection_jobs j
+JOIN agent_launch_events e USING(run_id,sequence)
+WHERE j.task_session_id=$1 AND j.failed AND j.id > $2 AND j.id < $3
+  AND (COALESCE(e.event->'usage'->>'source','') IN ('',$4::text))
+  AND (COALESCE(e.event->'usage'->>'nativeSessionId','') IN ('',$5::text))
+  AND (COALESCE(e.event->'usage'->>'scope','') IN ('',$6::text))
+  AND (COALESCE(e.event->'usage'->>'source','')='' OR COALESCE(e.event->'usage'->>'epoch','')=$7::text)
 `
 
 type FailedUsageProjectionBeforeParams struct {
-	TaskSessionID string `json:"task_session_id"`
-	AfterJobID    int64  `json:"after_job_id"`
-	JobID         int64  `json:"job_id"`
+	TaskSessionID   string `json:"task_session_id"`
+	AfterJobID      int64  `json:"after_job_id"`
+	JobID           int64  `json:"job_id"`
+	Source          string `json:"source"`
+	NativeSessionID string `json:"native_session_id"`
+	AccountingScope string `json:"accounting_scope"`
+	Epoch           string `json:"epoch"`
 }
 
-func (q *Queries) FailedUsageProjectionBefore(ctx context.Context, arg FailedUsageProjectionBeforeParams) (bool, error) {
-	row := q.db.QueryRow(ctx, failedUsageProjectionBefore, arg.TaskSessionID, arg.AfterJobID, arg.JobID)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
+func (q *Queries) FailedUsageProjectionBefore(ctx context.Context, arg FailedUsageProjectionBeforeParams) ([][]byte, error) {
+	rows, err := q.db.Query(ctx, failedUsageProjectionBefore,
+		arg.TaskSessionID,
+		arg.AfterJobID,
+		arg.JobID,
+		arg.Source,
+		arg.NativeSessionID,
+		arg.AccountingScope,
+		arg.Epoch,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items [][]byte
+	for rows.Next() {
+		var usage []byte
+		if err := rows.Scan(&usage); err != nil {
+			return nil, err
+		}
+		items = append(items, usage)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const insertRuntimeUsageObservation = `-- name: InsertRuntimeUsageObservation :execrows
@@ -1144,29 +1195,4 @@ func (q *Queries) UpsertRuntimeUsageLedger(ctx context.Context, arg UpsertRuntim
 		arg.RunID,
 	)
 	return err
-}
-
-const validateUsageOrigin = `-- name: ValidateUsageOrigin :one
-SELECT EXISTS(SELECT 1 FROM agent_launches x WHERE x.organization_id=$1 AND x.workspace_id=$2 AND x.task_id=$3 AND task_session_id=$4 AND run_id=$5)
-`
-
-type ValidateUsageOriginParams struct {
-	OrganizationID string      `json:"organization_id"`
-	WorkspaceID    string      `json:"workspace_id"`
-	TaskID         string      `json:"task_id"`
-	TaskSessionID  pgtype.Text `json:"task_session_id"`
-	RunID          string      `json:"run_id"`
-}
-
-func (q *Queries) ValidateUsageOrigin(ctx context.Context, arg ValidateUsageOriginParams) (bool, error) {
-	row := q.db.QueryRow(ctx, validateUsageOrigin,
-		arg.OrganizationID,
-		arg.WorkspaceID,
-		arg.TaskID,
-		arg.TaskSessionID,
-		arg.RunID,
-	)
-	var exists bool
-	err := row.Scan(&exists)
-	return exists, err
 }

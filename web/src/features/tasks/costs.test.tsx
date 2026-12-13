@@ -7,6 +7,7 @@ import type { TaskCostSummary } from '../../shared/api/generated/types.gen';
 const api = vi.hoisted(() => ({
   getTaskCosts: vi.fn(),
   listTaskCostRuns: vi.fn(),
+  listTaskCostVisits: vi.fn(),
   listTaskCostObservations: vi.fn(),
 }));
 vi.mock('../../shared/api/generated/sdk.gen', () => api);
@@ -41,6 +42,7 @@ function setup(value = summary, error?: Error, pending = false) {
   if (pending) api.getTaskCosts.mockReturnValue(new Promise(() => {}));
   else if (error) api.getTaskCosts.mockRejectedValue(error);
   else api.getTaskCosts.mockResolvedValue({ data: value });
+  api.listTaskCostVisits.mockResolvedValue({ data: { visits: summary.stages[0]?.visits ?? [] } });
   api.listTaskCostRuns.mockResolvedValue({
     data: {
       runs: [
@@ -91,7 +93,11 @@ it('shows units and alternative estimates separately for viewers with repeat vis
   await screen.findByText('USD 0.000000001 · Runtime reported');
   expect(screen.getByText('credits 2 · Runtime reported')).toBeInTheDocument();
   expect(screen.getByText('USD 0.5 · API-equivalent estimate')).toBeInTheDocument();
-  expect(screen.getByText(/Visit 1 · Development/)).toBeInTheDocument();
+  expect(api.listTaskCostVisits).not.toHaveBeenCalled();
+  const stage = screen.getByText('Development · 2 visits').closest('details')!;
+  stage.open = true;
+  fireEvent(stage, new Event('toggle'));
+  await screen.findByText(/Visit 1 · Development/);
   expect(screen.getByText(/Visit 3 · Development/)).toBeInTheDocument();
   expect(
     screen.queryByRole('button', { name: /start|estimate|recalculate/i }),
@@ -154,7 +160,7 @@ it('loads evidence lazily and translates unsupported telemetry reasons', async (
           source: 'acp',
           observationId: 'evidence',
           revision: 1,
-          payload: {},
+          payload: { scope: 'session', semantics: 'cumulative', amount: '0.03', unit: 'USD' },
           valuations: [],
           coverage: 'partial',
           reason: 'unsupported_token_semantics',
@@ -172,6 +178,7 @@ it('loads evidence lazily and translates unsupported telemetry reasons', async (
   fireEvent(details, new Event('toggle'));
   await screen.findByText('The available token counts do not establish billable usage.');
   expect(screen.queryByText('unsupported_token_semantics')).not.toBeInTheDocument();
+  expect(screen.getByText(/Session total reported by the runtime · USD 0.03/)).toBeInTheDocument();
 });
 
 it('shows loading while the authorized summary is pending', () => {

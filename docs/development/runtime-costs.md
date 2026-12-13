@@ -140,16 +140,20 @@ after the cutoff or shutdown are rejected with a diagnostic without rewriting th
 terminal outcome. ACP's pre-response notification watermark drains preceding
 notifications before prompt completion. The feature makes no complete claim for
 runtime observations arriving after its final response/cutoff. Usage observations
-are accounting-only events and do not alter run lifecycle or recovery eligibility.
+are accounting-only events. ACP preserves the native prompt result when its usage
+sink reports a failure. A failure of the shared durable journal still follows the
+existing interruption and reconciliation rules.
+
 The platform commits raw activity, its durable cursor and the accounting job in
-one transaction. Projection runs independently, so an accounting failure cannot
-block later activity or terminal events. Replicas claim ready jobs with PostgreSQL
-row locks and project in session order. A successful claim commits its ledger,
-baseline and valuation effects with job removal. Failed attempts roll back those
-effects. Transient errors back off. Invalid usage or a job that exhausts retries
-remains available as failed evidence; pending and failed jobs affect cost coverage.
-The next cumulative sample after a failed job establishes a new baseline without
-allocating an interval across the gap.
+one transaction. Replicas claim ready jobs with PostgreSQL row locks and project
+in session order. A successful claim commits its ledger, baseline and valuation
+effects with job removal. Failed attempts roll back those effects. Projection has
+a shorter deadline than retry bookkeeping. If cancellation breaks the transaction,
+the worker records the retry after rollback, conditional on the same job and
+attempt. Invalid usage or a job that exhausts retries has a safe failure reason in
+the paginated run evidence. Pending and failed jobs affect cost coverage. A failed
+cumulative report prevents allocation across a gap in its source stream. A failed
+request delta leaves independent cumulative streams intact.
 
 Old journal events, run checkpoints and session manifests remain readable. Usage
 metadata does not enter configuration fingerprints or change runtime/model selection.
@@ -201,20 +205,23 @@ including moved positions or conflicting native order, still replay source histo
 when needed for correctness. Corrections across a failed interval retain raw
 activity and leave prior amounts undisturbed.
 
-The task history index covers organization, workspace, task and the run cursor.
-Task state aggregates share a scoped run lookup. Visit amounts aggregate the
-selected visit keys together. The task page refreshes costs when the latest run
-changes or changes status. It polls every five seconds while totals are
-provisional, including while usage projection finishes after execution. Run and
-evidence panels load on demand and refresh after the summary refreshes.
+PostgreSQL maintains exact amount and evidence totals as ledger rows are added,
+corrected or removed. Separate accounting and execution counters keep ledger
+projection off the run lifecycle's write path. The compact task summary reads
+scoped aggregate rows and the task's unresolved projection jobs. Its work grows
+with the number of stage and currency groups and unresolved jobs. The task page
+polls the compact summary every five seconds while totals are provisional. Visits,
+runs and evidence load when opened. Visit pages use the stage-version cursor.
+The original summary response still includes up to 1,000 visits by default. Its
+truncation indicator is independent of evidence coverage.
 
-A local PostgreSQL plan check used 100,000 launches, 10,000 runs for one
-task, 30,000 observations and 1,000 visits. The 26-row run page used the scoped
-run index and took about 1.2 ms. The two-row predecessor lookup used the source
-index and took about 0.2 ms. Task state, combined amount totals and visit totals
-took about 45, 59 and 106 ms respectively. The visit query initially spent
-substantial time compiling its plan, so cost summary transactions turn off JIT.
-These timings cover synthetic SQL reads in one local session.
+A local PostgreSQL check exercised one task with 10,000 synthetic runs,
+about 28,000 observations and 1,000 visits. The three compact summary queries
+took about 0.9–3.8 ms each in individual plans. Across 320 repository reads
+with 16 concurrent clients, the compact summary took about 25 ms at p95.
+The measurements cover reads after seeding. They do not measure write throughput
+or a production multi-tenant deployment. The connected fixture also exercises
+aggregate updates, late corrections, coverage and restoration.
 
 Exact-input comparisons serialize typed observations directly. They never decode
 integer token counts through `float64`, including when comparing restored JSON

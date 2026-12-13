@@ -33,6 +33,7 @@ export declare const zTaskCostStage: z.ZodObject<{
             estimated: "estimated";
         }>;
     }, z.core.$strip>>;
+    visitCount: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
     visits: z.ZodArray<z.ZodObject<{
         stageVersion: z.ZodCoercedBigInt<unknown>;
         name: z.ZodString;
@@ -70,6 +71,7 @@ export declare const zTaskCostSummary: z.ZodObject<{
                 estimated: "estimated";
             }>;
         }, z.core.$strip>>;
+        visitCount: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
         visits: z.ZodArray<z.ZodObject<{
             stageVersion: z.ZodCoercedBigInt<unknown>;
             name: z.ZodString;
@@ -98,6 +100,23 @@ export declare const zTaskCostSummary: z.ZodObject<{
     provisional: z.ZodBoolean;
     runCount: z.ZodCoercedBigInt<unknown>;
     truncated: z.ZodBoolean;
+}, z.core.$strip>;
+export declare const zTaskCostVisitPage: z.ZodObject<{
+    visits: z.ZodArray<z.ZodObject<{
+        stageVersion: z.ZodCoercedBigInt<unknown>;
+        name: z.ZodString;
+        totals: z.ZodArray<z.ZodObject<{
+            amount: z.ZodString;
+            unit: z.ZodString;
+            source: z.ZodEnum<{
+                reported: "reported";
+                estimated: "estimated";
+            }>;
+        }, z.core.$strip>>;
+        runCount: z.ZodCoercedBigInt<unknown>;
+        coverage: z.ZodString;
+    }, z.core.$strip>>;
+    nextCursor: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 /**
  * Native billable categories where known. Categories may overlap according to source semantics and must not be added without qualification.
@@ -1293,6 +1312,9 @@ export declare const zGetTaskCostsPath: z.ZodObject<{
     workspaceID: z.ZodString;
     taskID: z.ZodString;
 }, z.core.$strip>;
+export declare const zGetTaskCostsQuery: z.ZodObject<{
+    includeVisits: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+}, z.core.$strip>;
 /**
  * Task cost summary
  */
@@ -1317,6 +1339,7 @@ export declare const zGetTaskCostsResponse: z.ZodObject<{
                 estimated: "estimated";
             }>;
         }, z.core.$strip>>;
+        visitCount: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
         visits: z.ZodArray<z.ZodObject<{
             stageVersion: z.ZodCoercedBigInt<unknown>;
             name: z.ZodString;
@@ -1345,6 +1368,37 @@ export declare const zGetTaskCostsResponse: z.ZodObject<{
     provisional: z.ZodBoolean;
     runCount: z.ZodCoercedBigInt<unknown>;
     truncated: z.ZodBoolean;
+}, z.core.$strip>;
+export declare const zListTaskCostVisitsPath: z.ZodObject<{
+    orgID: z.ZodString;
+    workspaceID: z.ZodString;
+    taskID: z.ZodString;
+}, z.core.$strip>;
+export declare const zListTaskCostVisitsQuery: z.ZodObject<{
+    workflowId: z.ZodString;
+    stageId: z.ZodString;
+    after: z.ZodOptional<z.ZodString>;
+    limit: z.ZodDefault<z.ZodOptional<z.ZodInt>>;
+}, z.core.$strip>;
+/**
+ * Visit page
+ */
+export declare const zListTaskCostVisitsResponse: z.ZodObject<{
+    visits: z.ZodArray<z.ZodObject<{
+        stageVersion: z.ZodCoercedBigInt<unknown>;
+        name: z.ZodString;
+        totals: z.ZodArray<z.ZodObject<{
+            amount: z.ZodString;
+            unit: z.ZodString;
+            source: z.ZodEnum<{
+                reported: "reported";
+                estimated: "estimated";
+            }>;
+        }, z.core.$strip>>;
+        runCount: z.ZodCoercedBigInt<unknown>;
+        coverage: z.ZodString;
+    }, z.core.$strip>>;
+    nextCursor: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 export declare const zListTaskCostRunsPath: z.ZodObject<{
     orgID: z.ZodString;

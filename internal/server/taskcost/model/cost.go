@@ -45,6 +45,7 @@ type (
 		Name       string   `json:"name"`
 		Totals     []Amount `json:"totals"`
 		Visits     []Visit  `json:"visits"`
+		VisitCount int64    `json:"visitCount"`
 		Coverage   string   `json:"coverage"`
 	}
 	Visit struct {
@@ -81,6 +82,10 @@ type (
 )
 
 type (
+	VisitPage struct {
+		Visits     []Visit `json:"visits"`
+		NextCursor string  `json:"nextCursor,omitempty"`
+	}
 	RunPage struct {
 		Runs       []Run  `json:"runs"`
 		NextCursor string `json:"nextCursor,omitempty"`

@@ -77,6 +77,11 @@ test('task costs retain stage visits, show unknown usage and refresh without sta
       if (pathname === base + '/agents') return route.fulfill({ json: [agent] });
       if (pathname === base + '/tasks/task-1') return route.fulfill({ json: task });
       if (pathname === base + '/tasks/task-1/costs') return route.fulfill({ json: current });
+      if (pathname === base + '/tasks/task-1/costs/visits') {
+        const { searchParams } = new URL(request.url());
+        const stage = current.stages.find((item) => item.stageId === searchParams.get('stageId'));
+        return route.fulfill({ json: { visits: stage?.visits ?? [] } });
+      }
       if (pathname === base + '/tasks/task-1/costs/runs')
         return route.fulfill({
           json: {

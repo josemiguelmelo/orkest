@@ -71,8 +71,32 @@ paths:
       operationId: getTaskCosts
       description: Known model usage valuations grouped by starting workflow stage and visit. Reported and estimated amounts are alternative valuations and must never be added together. Missing amounts are unavailable, not zero. Viewers may read.
       security: [{bearerAuth: []}, {cookieAuth: []}]
+      parameters:
+        - {name: includeVisits, in: query, schema: {type: boolean, default: true}}
       responses:
         "200": {description: Task cost summary, content: {application/json: {schema: {$ref: "#/components/schemas/TaskCostSummary"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "500": {$ref: "#/components/responses/InternalServerError"}
+  /api/organizations/{orgID}/workspaces/{workspaceID}/tasks/{taskID}/costs/visits:
+    parameters:
+      - {name: orgID, in: path, required: true, schema: {type: string}}
+      - {name: workspaceID, in: path, required: true, schema: {type: string}}
+      - {name: taskID, in: path, required: true, schema: {type: string}}
+    get:
+      tags: [Tasks]
+      operationId: listTaskCostVisits
+      description: Paginated visit totals for a starting workflow stage.
+      security: [{bearerAuth: []}, {cookieAuth: []}]
+      parameters:
+        - {name: workflowId, in: query, required: true, schema: {type: string, minLength: 1}}
+        - {name: stageId, in: query, required: true, schema: {type: string, minLength: 1}}
+        - {name: after, in: query, schema: {type: string, maxLength: 2048}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+      responses:
+        "200": {description: Visit page, content: {application/json: {schema: {$ref: "#/components/schemas/TaskCostVisitPage"}}}}
+        "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
@@ -2581,6 +2605,7 @@ components:
         stageId: {type: string}
         name: {type: string}
         totals: {type: array, items: {$ref: '#/components/schemas/TaskCostAmount'}}
+        visitCount: {type: integer, format: int64}
         visits: {type: array, items: {$ref: '#/components/schemas/TaskCostVisit'}}
         coverage: {type: string}
     TaskCostVisit:
@@ -2592,6 +2617,12 @@ components:
         totals: {type: array, items: {$ref: '#/components/schemas/TaskCostAmount'}}
         runCount: {type: integer, format: int64}
         coverage: {type: string}
+    TaskCostVisitPage:
+      type: object
+      required: [visits]
+      properties:
+        visits: {type: array, maxItems: 100, items: {$ref: '#/components/schemas/TaskCostVisit'}}
+        nextCursor: {type: string}
     TaskCostTokens:
       type: object
       description: Native billable categories where known. Categories may overlap according to source semantics and must not be added without qualification.

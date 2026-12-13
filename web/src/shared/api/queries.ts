@@ -200,9 +200,45 @@ export const taskCostsQuery = (s: WorkspaceScope, taskID: string) =>
   queryOptions({
     queryKey: [...keys.workspace(s), 'tasks', taskID, 'costs'],
     queryFn: ({ signal }) =>
-      data(sdk.getTaskCosts({ ...command, path: { ...path(s), taskID }, signal })),
+      data(
+        sdk.getTaskCosts({
+          ...command,
+          path: { ...path(s), taskID },
+          query: { includeVisits: false },
+          signal,
+        }),
+      ),
     refetchInterval: (query) => (query.state.data?.provisional ? 5000 : false),
   });
+export const taskCostVisitsQuery = (
+  s: WorkspaceScope,
+  taskID: string,
+  workflowId: string,
+  stageId: string,
+  after = '',
+) =>
+  queryOptions({
+    queryKey: [
+      ...keys.workspace(s),
+      'tasks',
+      taskID,
+      'costs',
+      'visits',
+      workflowId,
+      stageId,
+      after,
+    ],
+    queryFn: ({ signal }) =>
+      data(
+        sdk.listTaskCostVisits({
+          ...command,
+          path: { ...path(s), taskID },
+          query: { workflowId, stageId, after, limit: 25 },
+          signal,
+        }),
+      ),
+  });
+
 export const taskCostRunsQuery = (s: WorkspaceScope, taskID: string, after = '') =>
   queryOptions({
     queryKey: [...keys.workspace(s), 'tasks', taskID, 'costs', 'runs', after],

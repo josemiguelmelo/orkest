@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"os"
+	"reflect"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -291,6 +293,36 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 	if fullVisit.RunCount != 1002 || len(fullVisit.Totals) != 1 || fullVisit.Totals[0].Amount != "10.76" {
 		t.Fatal("visit did not include all runs", fullVisit)
 	}
+	overview, err := costs.Overview(ctx, scope)
+	if err != nil || overview.RunCount != summary.RunCount || overview.Coverage != summary.Coverage ||
+		!reflect.DeepEqual(overview.Totals, summary.Totals) {
+		t.Fatalf("compact summary diverged from summary: %+v %v", overview, err)
+	}
+	for i, stage := range overview.Stages {
+		var expected costmodel.Stage
+		for _, fullStage := range summary.Stages {
+			if fullStage.WorkflowID == stage.WorkflowID && fullStage.StageID == stage.StageID {
+				expected = fullStage
+				break
+			}
+		}
+		if expected.Coverage != stage.Coverage || !reflect.DeepEqual(stage.Totals, expected.Totals) ||
+			stage.VisitCount != int64(len(expected.Visits)) || len(stage.Visits) != 0 {
+			t.Fatalf("compact stage %d diverged: %+v vs %+v", i, stage, expected)
+		}
+	}
+	visits, err := costs.Visits(ctx, scope, workspace, "in_progress", nil, 1)
+	if err != nil || len(visits.Visits) != 1 || visits.NextCursor == "" {
+		t.Fatalf("indexed first visit page: %+v %v", visits, err)
+	}
+	after, err := strconv.ParseInt(visits.NextCursor, 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	visits, err = costs.Visits(ctx, scope, workspace, "in_progress", &after, 1)
+	if err != nil || len(visits.Visits) != 1 || visits.Visits[0].StageVersion != fullVisit.StageVersion || visits.NextCursor != "" {
+		t.Fatalf("visit cursor did not advance: %+v %v", visits, err)
+	}
 	// Distinct observations claiming one native position must not turn a lower
 	// conflicting counter into an inflated following interval. Ingestion also
 	// removes the earlier allocation when the conflict arrives later.
@@ -366,12 +398,33 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 	if !processed || !errors.Is(projectErr, taskcost.ErrInvalidUsage) {
 		t.Fatalf("invalid projection: processed=%v err=%v", processed, projectErr)
 	}
+	evidence, err := costs.Observations(ctx, scope, thirdConfig.RunID, "", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundFailure := false
+	for _, row := range evidence.Observations {
+		if row.Source == "usage_projection" && row.ObservationID == "32" && row.Reason == "invalid_usage" {
+			foundFailure = true
+		}
+	}
+	if !foundFailure {
+		t.Fatal("invalid job was missing from scoped usage evidence")
+	}
 	for i, sample := range []struct{ counter, amount, reason string }{
-		{counter: "1.50", reason: "earlier_projection_failed"},
-		{counter: "1.75", amount: "0.25"},
+		{counter: "1.50", amount: "0.1"},
+		{counter: "1.75", reason: "earlier_projection_failed"},
+		{counter: "2.00", amount: "0.25"},
 	} {
-		seq := uint64(33 + i)
-		value := event(thirdConfig.RunID, seq, int64(7+i), sample.counter)
+		if i == 1 {
+			gap := event(thirdConfig.RunID, 34, 8, "1.60")
+			gap.Payload.Usage.ObservationID = ""
+			if err = save(restarted, gap); !errors.Is(err, taskcost.ErrInvalidUsage) {
+				t.Fatalf("expected a failed cumulative report: %v", err)
+			}
+		}
+		seq := uint64(33 + 2*i)
+		value := event(thirdConfig.RunID, seq, int64(7+2*i), sample.counter)
 		value.Payload.Usage.ObservationID = next()
 		value.Payload.Usage.BaselineKnown = false
 		if err = save(restarted, value); err != nil {
@@ -384,13 +437,57 @@ func TestPostgresRepositoriesRuntimeUsage(t *testing.T) {
 			t.Fatalf("projection after a failed job at sequence %d: amount=%q reason=%q err=%v", seq, amount, reason, err)
 		}
 	}
+
+	// A total projection deadline can abort the connection before retry bookkeeping.
+	if _, err = db.pool.Exec(ctx, `
+		CREATE FUNCTION runtime_usage_fixture_timeout() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.source='fixture-timeout' THEN PERFORM pg_sleep(3); END IF;
+			RETURN NEW;
+		END $$;
+		CREATE TRIGGER runtime_usage_fixture_timeout BEFORE INSERT ON runtime_usage_observations
+		FOR EACH ROW EXECUTE FUNCTION runtime_usage_fixture_timeout();
+	`); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		_, _ = db.pool.Exec(ctx, `DROP TRIGGER runtime_usage_fixture_timeout ON runtime_usage_observations; DROP FUNCTION runtime_usage_fixture_timeout()`)
+	}()
+	slow := event(thirdConfig.RunID, 38, 12, "0.03")
+	slow.Payload.Usage.Source, slow.Payload.Usage.Semantics = "fixture-timeout", "delta"
+	if err = repo.SaveEvent(ctx, slow); err != nil {
+		t.Fatal(err)
+	}
+	if processed, timeoutErr := repo.projectNextUsage(ctx, 200*time.Millisecond); !processed || !errors.Is(timeoutErr, context.DeadlineExceeded) {
+		t.Fatalf("expected timed-out projection: %v %v", processed, timeoutErr)
+	}
+	var attempts int
+	if err = db.pool.QueryRow(ctx, `SELECT attempts FROM runtime_usage_projection_jobs WHERE run_id=$1 AND sequence=38`, thirdConfig.RunID).Scan(&attempts); err != nil || attempts != 1 {
+		t.Fatalf("timeout retry was not durably recorded: %d %v", attempts, err)
+	}
+	if _, err = db.pool.Exec(ctx, `UPDATE runtime_usage_projection_jobs SET attempts=7, ready_at=now() WHERE run_id=$1 AND sequence=38`, thirdConfig.RunID); err != nil {
+		t.Fatal(err)
+	}
+	if processed, timeoutErr := repo.projectNextUsage(ctx, 200*time.Millisecond); !processed || !errors.Is(timeoutErr, context.DeadlineExceeded) {
+		t.Fatalf("expected final timeout: %v %v", processed, timeoutErr)
+	}
+	var failureReason string
+	if err = db.pool.QueryRow(ctx, `SELECT failure_reason FROM runtime_usage_projection_jobs WHERE run_id=$1 AND sequence=38 AND failed`, thirdConfig.RunID).Scan(&failureReason); err != nil || failureReason != "projection_timeout" {
+		t.Fatalf("timeout job did not stop blocking later work: %s %v", failureReason, err)
+	}
+	following := event(thirdConfig.RunID, 39, 13, "0.04")
+	following.Payload.Usage.Source, following.Payload.Usage.Semantics = "fixture-following", "delta"
+	if err = save(repo, following); err != nil {
+		t.Fatal(err)
+	}
+
 	terminal := broken
-	terminal.Sequence, terminal.Payload.Sequence = 35, 35
+	terminal.Sequence, terminal.Payload.Sequence = 40, 40
 	terminal.Payload.Type, terminal.Payload.Usage = runmodel.EventRunCompleted, nil
 	if err = repo.SaveTerminalEvent(ctx, terminal, runmodel.LaunchCompletedPendingClose); err != nil {
 		t.Fatal(err)
 	}
-	if err = db.pool.QueryRow(ctx, `SELECT last_sequence FROM agent_launches WHERE run_id=$1`, terminal.RunID).Scan(&cursor); err != nil || cursor != 35 {
+	if err = db.pool.QueryRow(ctx, `SELECT last_sequence FROM agent_launches WHERE run_id=$1`, terminal.RunID).Scan(&cursor); err != nil || cursor != 40 {
 		t.Fatalf("terminal cursor halted by projection: %d %v", cursor, err)
 	}
 }

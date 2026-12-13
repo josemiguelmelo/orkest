@@ -34,10 +34,11 @@ Reports with uncertain run attribution appear as unattributed when an amount can
 be established. Historical runs without reliable evidence remain unknown rather
 than being assigned today's stage.
 
-The stage-visit summary displays at most 1,000 visits and labels truncation; task and
-stage monetary totals still cover all known runs. Paginated run and observation
-details remain available. Summary responses use a consistent database snapshot;
-separate refreshes during active work can show newer observations.
+Expand a stage to page through its visits. Task and stage totals include all
+known runs. Run evidence displays a safe status when accounting for a reading
+fails. For unordered cumulative readings, it displays the native session total
+alongside the available run evidence. Summary responses use a consistent
+database snapshot. Separate reads during active work can show newer observations.
 
 ## Supported evidence and estimates
 

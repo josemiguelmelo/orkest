@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"testing"
+	"time"
 
 	"github.com/josemiguelmelo/orkest/internal/agentctl/interaction"
 )
@@ -63,8 +65,8 @@ func TestUsageUnavailableMalformedAndPersistenceFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw := json.RawMessage(`{"sessionId":"s","update":{"sessionUpdate":"usage_update","cost":{"amount":2.00,"currency":"USD"}}}`)
-	if _, err := c.handleRequest(context.Background(), "session/update", raw); err == nil {
-		t.Fatal("accepted unpersisted usage")
+	if _, err := c.handleRequest(context.Background(), "session/update", raw); err != nil {
+		t.Fatalf("usage persistence changed the ACP update outcome: %v", err)
 	}
 }
 
@@ -142,5 +144,39 @@ func TestPromptUsageCacheWriteAliases(t *testing.T) {
 				t.Fatalf("accepted invalid cache-write evidence: %+v", got)
 			}
 		})
+	}
+}
+
+func TestPromptPreservesNativeSuccessWhenUsageFails(t *testing.T) {
+	local, fixture := net.Pipe()
+	defer func() { _ = local.Close() }()
+	defer func() { _ = fixture.Close() }()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	fixtureErr := make(chan error, 1)
+	go func() {
+		var request struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if err := json.NewDecoder(fixture).Decode(&request); err != nil {
+			fixtureErr <- err
+			return
+		}
+		fixtureErr <- json.NewEncoder(fixture).Encode(map[string]any{
+			"jsonrpc": "2.0", "id": request.ID, "result": map[string]string{"stopReason": "end_turn"},
+		})
+	}()
+	recorder := &usageRecorder{}
+	recorder.err = errors.New("usage sink unavailable")
+	connection, err := (Factory{}).Connect(ctx, local, local, recorder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reason, err := connection.Prompt(ctx, "session", "work")
+	if err != nil || reason != "end_turn" || len(recorder.usage) != 1 {
+		t.Fatalf("native outcome changed: reason=%q err=%v usage=%d", reason, err, len(recorder.usage))
+	}
+	if err = <-fixtureErr; err != nil {
+		t.Fatal(err)
 	}
 }

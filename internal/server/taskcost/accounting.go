@@ -43,6 +43,17 @@ func RequiresUsageSourceContext(revisions []UsageObservationRecord) bool {
 	return false
 }
 
+// HasCumulativeUsageGap receives failed events whose known stream fields match.
+func HasCumulativeUsageGap(failures [][]byte) bool {
+	for _, raw := range failures {
+		var usage runmodel.UsageObservation
+		if json.Unmarshal(raw, &usage) != nil || usage.Semantics != "delta" {
+			return true
+		}
+	}
+	return false
+}
+
 type UsagePlan struct {
 	Changes    []UsageProjection
 	Checkpoint UsageCheckpoint

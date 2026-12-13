@@ -47,10 +47,10 @@ func projectionAmounts(values []costmodel.Valuation) []costmodel.Amount {
 	return result
 }
 
-func ProjectUsageRun(result costmodel.Run, usage []UsageProjection, status string, pending, failed bool) costmodel.Run {
+func ProjectUsageRun(result costmodel.Run, usage []UsageProjection, status string, pending, failed, unallocated bool) costmodel.Run {
 	result.Attribution, result.Coverage = "unknown", "unavailable"
 	result.Totals = []costmodel.Amount{}
-	result.Provisional = pending || (status != "completed" && status != "failed")
+	result.Provisional = pending || usageRunActive(runmodel.LaunchStatus(status))
 	if result.WorkflowID != "" {
 		result.Attribution = "run_start"
 	}
@@ -101,7 +101,7 @@ func ProjectUsageRun(result costmodel.Run, usage []UsageProjection, status strin
 	if tokens.Input != nil || tokens.Output != nil || tokens.CacheRead != nil || tokens.CacheWrite != nil || tokens.Reasoning != nil {
 		result.Tokens = &costmodel.Tokens{Input: tokens.Input, Output: tokens.Output, CacheRead: tokens.CacheRead, CacheWrite: tokens.CacheWrite, Reasoning: tokens.Reasoning}
 	}
-	if pending || failed || (result.Attribution == "unknown" && len(usage) > 0) {
+	if pending || failed || unallocated || (result.Attribution == "unknown" && len(usage) > 0) {
 		result.Coverage = "partial"
 	}
 	result.Totals = SumAmounts(result.Totals)
@@ -125,20 +125,89 @@ func sumUsageTokens(target, addition *runmodel.UsageTokens) {
 	}
 }
 
-func EvidenceCoverage(complete bool) string {
-	if complete {
-		return "complete"
-	}
-	return "partial"
+type CoverageFacts struct {
+	WithoutEvidence int64
+	Incomplete      int64
+	Unallocated     int64
+	WithJobs        int64
 }
 
-func NewUsageSummary(runs, active, unavailable, partial, usable, pending, failed int64) costmodel.Summary {
-	result := costmodel.Summary{Totals: []costmodel.Amount{}, Stages: []costmodel.Stage{}, Unattributed: []costmodel.Amount{}, Coverage: "unavailable", RunCount: runs, Provisional: active > 0 || pending > 0}
-	if usable > 0 {
-		result.Coverage = "complete"
+func (facts CoverageFacts) Coverage() string {
+	if facts.WithoutEvidence > 0 || facts.Incomplete > 0 || facts.Unallocated > 0 || facts.WithJobs > 0 {
+		return "partial"
 	}
-	if pending > 0 || failed > 0 || (usable > 0 && (unavailable > 0 || partial > 0)) {
+	return "complete"
+}
+
+type SummaryFacts struct {
+	ObservedRuns, Pending, Failed                     int64
+	Observations, Complete, Unavailable, WithoutStage int64
+}
+
+func usageRunActive(status runmodel.LaunchStatus) bool {
+	return status != runmodel.LaunchCompleted && status != runmodel.LaunchFailed
+}
+
+type StageAmount struct {
+	WorkflowID   string
+	StageID      string
+	Value        costmodel.Amount
+	TaskTotal    bool
+	Unattributed bool
+}
+
+type StageVisit struct {
+	WorkflowID string
+	StageID    string
+	Visit      costmodel.Visit
+}
+
+const SummaryVisitLimit = 1000
+
+func BuildCostSummary(facts SummaryFacts, runCounts map[string]int64, stages []costmodel.Stage, amounts []StageAmount, visits []StageVisit) costmodel.Summary {
+	result := costmodel.Summary{
+		Totals: []costmodel.Amount{}, Stages: stages, Unattributed: []costmodel.Amount{},
+		Coverage: "unavailable", Provisional: facts.Pending > 0,
+	}
+	for status, count := range runCounts {
+		result.RunCount += count
+		result.Provisional = result.Provisional || count > 0 && usageRunActive(runmodel.LaunchStatus(status))
+	}
+	if facts.Observations > facts.Unavailable {
+		result.Coverage = (CoverageFacts{
+			WithoutEvidence: result.RunCount - facts.ObservedRuns,
+			Incomplete:      facts.Observations - facts.Complete,
+			Unallocated:     facts.WithoutStage,
+		}).Coverage()
+	}
+	if facts.Pending > 0 || facts.Failed > 0 {
 		result.Coverage = "partial"
+	}
+	type stageKey struct{ workflowID, stageID string }
+	indexes := make(map[stageKey]int, len(stages))
+	for i, stage := range stages {
+		indexes[stageKey{stage.WorkflowID, stage.StageID}] = i
+	}
+	for _, amount := range amounts {
+		if amount.TaskTotal {
+			result.Totals = append(result.Totals, amount.Value)
+			if amount.Unattributed {
+				result.Unattributed = append(result.Unattributed, amount.Value)
+			}
+		} else if i, ok := indexes[stageKey{amount.WorkflowID, amount.StageID}]; ok {
+			result.Stages[i].Totals = append(result.Stages[i].Totals, amount.Value)
+		}
+	}
+	result.Truncated = len(visits) > SummaryVisitLimit
+	for _, row := range visits[:min(len(visits), SummaryVisitLimit)] {
+		if i, ok := indexes[stageKey{row.WorkflowID, row.StageID}]; ok {
+			result.Stages[i].Visits = append(result.Stages[i].Visits, row.Visit)
+		}
+	}
+	result.Totals = SumAmounts(result.Totals)
+	result.Unattributed = SumAmounts(result.Unattributed)
+	for i := range result.Stages {
+		result.Stages[i].Totals = SumAmounts(result.Stages[i].Totals)
 	}
 	return result
 }

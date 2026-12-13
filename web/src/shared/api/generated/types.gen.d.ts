@@ -32,6 +32,7 @@ export type TaskCostStage = {
     stageId: string;
     name: string;
     totals: Array<TaskCostAmount>;
+    visitCount?: number;
     visits: Array<TaskCostVisit>;
     coverage: string;
 };
@@ -41,6 +42,10 @@ export type TaskCostVisit = {
     totals: Array<TaskCostAmount>;
     runCount: number;
     coverage: string;
+};
+export type TaskCostVisitPage = {
+    visits: Array<TaskCostVisit>;
+    nextCursor?: string;
 };
 /**
  * Native billable categories where known. Categories may overlap according to source semantics and must not be added without qualification.
@@ -913,7 +918,9 @@ export type GetTaskCostsData = {
         workspaceID: string;
         taskID: string;
     };
-    query?: never;
+    query?: {
+        includeVisits?: boolean;
+    };
     url: '/api/organizations/{orgID}/workspaces/{workspaceID}/tasks/{taskID}/costs';
 };
 export type GetTaskCostsErrors = {
@@ -942,6 +949,51 @@ export type GetTaskCostsResponses = {
     200: TaskCostSummary;
 };
 export type GetTaskCostsResponse = GetTaskCostsResponses[keyof GetTaskCostsResponses];
+export type ListTaskCostVisitsData = {
+    body?: never;
+    path: {
+        orgID: string;
+        workspaceID: string;
+        taskID: string;
+    };
+    query: {
+        workflowId: string;
+        stageId: string;
+        after?: string;
+        limit?: number;
+    };
+    url: '/api/organizations/{orgID}/workspaces/{workspaceID}/tasks/{taskID}/costs/visits';
+};
+export type ListTaskCostVisitsErrors = {
+    /**
+     * Request body or role is invalid
+     */
+    400: Error;
+    /**
+     * Missing or invalid credentials
+     */
+    401: Error;
+    /**
+     * Insufficient role permissions
+     */
+    403: Error;
+    /**
+     * Resource is absent or inaccessible
+     */
+    404: Error;
+    /**
+     * Internal server error
+     */
+    500: Error;
+};
+export type ListTaskCostVisitsError = ListTaskCostVisitsErrors[keyof ListTaskCostVisitsErrors];
+export type ListTaskCostVisitsResponses = {
+    /**
+     * Visit page
+     */
+    200: TaskCostVisitPage;
+};
+export type ListTaskCostVisitsResponse = ListTaskCostVisitsResponses[keyof ListTaskCostVisitsResponses];
 export type ListTaskCostRunsData = {
     body?: never;
     path: {

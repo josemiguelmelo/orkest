@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	problem "github.com/josemiguelmelo/orkest/internal/contracts/problem"
 
@@ -26,15 +27,13 @@ func NewTaskCostPostgresRepository(database *PostgresDatabase) *TaskCostPostgres
 
 var _ taskcost.CostRepository = (*TaskCostPostgresRepository)(nil)
 
-type usageProjection = taskcost.UsageProjection
-
 func decodeCostRun(row sqlc.CostRunRowsRow) (costmodel.Run, error) {
 	result := costmodel.Run{RunID: row.RunID, TaskSessionID: row.TaskSessionID.String, WorkflowID: row.WorkflowID.String, StageID: row.StageID.String, StageVersion: row.StageVersion.Int64, StageName: row.StageName.String, CreatedAt: row.CreatedAt.Time}
-	var usage []usageProjection
+	var usage []taskcost.UsageProjection
 	if err := json.Unmarshal(row.Usage, &usage); err != nil {
 		return result, err
 	}
-	return taskcost.ProjectUsageRun(result, usage, row.Status, row.PendingProjection, row.FailedProjection), nil
+	return taskcost.ProjectUsageRun(result, usage, row.Status, row.PendingProjection, row.FailedProjection, row.Unallocated > 0), nil
 }
 
 func (r *TaskCostPostgresRepository) Runs(ctx context.Context, scope costmodel.Scope, cursor string, limit int) (costmodel.RunPage, error) {
@@ -61,83 +60,108 @@ func (r *TaskCostPostgresRepository) Runs(ctx context.Context, scope costmodel.S
 }
 
 func (r *TaskCostPostgresRepository) Summary(ctx context.Context, scope costmodel.Scope) (costmodel.Summary, error) {
+	return r.readSummary(ctx, scope, true)
+}
+
+func (r *TaskCostPostgresRepository) Overview(ctx context.Context, scope costmodel.Scope) (costmodel.Summary, error) {
+	return r.readSummary(ctx, scope, false)
+}
+
+func (r *TaskCostPostgresRepository) readSummary(ctx context.Context, scope costmodel.Scope, includeVisits bool) (costmodel.Summary, error) {
 	tx, err := r.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return costmodel.Summary{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := r.queries.WithTx(tx)
-	// These request-scoped aggregates finish faster without compiling each plan.
-	if err = q.SetTaskCostSummaryQueryOptions(ctx); err != nil {
+	if includeVisits {
+		if err = q.SetTaskCostSummaryQueryOptions(ctx); err != nil {
+			return costmodel.Summary{}, err
+		}
+	}
+	aggregate, err := q.CostTaskAggregate(ctx, sqlc.CostTaskAggregateParams{OrganizationID: scope.OrganizationID, WorkspaceID: scope.WorkspaceID, TaskID: scope.TaskID})
+	if err != nil {
 		return costmodel.Summary{}, err
 	}
-	snapshot := &TaskCostPostgresRepository{queries: q}
-	result, err := snapshot.summary(ctx, scope)
+	var runCounts map[string]int64
+	if err = json.Unmarshal(aggregate.RunCounts, &runCounts); err != nil {
+		return costmodel.Summary{}, err
+	}
+	facts := taskcost.SummaryFacts{
+		ObservedRuns: aggregate.ObservedRuns,
+		Pending:      aggregate.Pending, Failed: aggregate.Failed, Observations: aggregate.Observations,
+		Complete: aggregate.Complete, Unavailable: aggregate.Unavailable, WithoutStage: aggregate.WithoutStage,
+	}
+	states, err := q.CostStageStates(ctx, sqlc.CostStageStatesParams{OrganizationID: scope.OrganizationID, WorkspaceID: scope.WorkspaceID, TaskID: scope.TaskID})
 	if err != nil {
-		return result, err
+		return costmodel.Summary{}, err
+	}
+	stages := make([]costmodel.Stage, 0, len(states))
+	for _, state := range states {
+		coverage := taskcost.CoverageFacts{WithoutEvidence: state.NoObservations, Incomplete: state.Incomplete, Unallocated: state.Unallocated, WithJobs: state.WithJobs}
+		stages = append(stages, costmodel.Stage{WorkflowID: state.WorkflowID, StageID: state.StageID, Name: state.StageName, Totals: []costmodel.Amount{}, Visits: []costmodel.Visit{}, VisitCount: state.VisitCount, Coverage: coverage.Coverage()})
+	}
+	rows, err := q.CostAmountTotals(ctx, sqlc.CostAmountTotalsParams{OrganizationID: scope.OrganizationID, WorkspaceID: scope.WorkspaceID, TaskID: scope.TaskID})
+	if err != nil {
+		return costmodel.Summary{}, err
+	}
+	amounts := make([]taskcost.StageAmount, 0, len(rows))
+	for _, row := range rows {
+		amounts = append(amounts, taskcost.StageAmount{
+			WorkflowID: row.WorkflowID, StageID: row.StageID, TaskTotal: row.TaskTotal, Unattributed: row.Unattributed,
+			Value: costmodel.Amount{Amount: row.Amount, Unit: row.Unit, Source: row.Source},
+		})
+	}
+	var visits []taskcost.StageVisit
+	if includeVisits {
+		visits, err = costVisits(ctx, q, scope, "", "", pgtype.Int8{}, taskcost.SummaryVisitLimit+1)
+		if err != nil {
+			return costmodel.Summary{}, err
+		}
 	}
 	if err = tx.Commit(ctx); err != nil {
-		return result, err
+		return costmodel.Summary{}, err
+	}
+	return taskcost.BuildCostSummary(facts, runCounts, stages, amounts, visits), nil
+}
+
+func costVisits(ctx context.Context, q *sqlc.Queries, scope costmodel.Scope, workflowID, stageID string, after pgtype.Int8, limit int) ([]taskcost.StageVisit, error) {
+	rows, err := q.CostVisitRows(ctx, sqlc.CostVisitRowsParams{
+		OrganizationID: scope.OrganizationID, WorkspaceID: scope.WorkspaceID, TaskID: scope.TaskID,
+		WorkflowID: workflowID, StageID: stageID, AfterVersion: after, MaxRows: int32(limit),
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := make([]taskcost.StageVisit, 0, len(rows))
+	for _, row := range rows {
+		facts := taskcost.CoverageFacts{WithoutEvidence: row.NoObservations, Incomplete: row.Incomplete, Unallocated: row.Unallocated, WithJobs: row.WithJobs}
+		visit := costmodel.Visit{StageVersion: row.StageVersion, Name: row.StageName, RunCount: row.RunCount, Coverage: facts.Coverage()}
+		if err = json.Unmarshal(row.Totals, &visit.Totals); err != nil {
+			return nil, err
+		}
+		visit.Totals = taskcost.SumAmounts(visit.Totals)
+		result = append(result, taskcost.StageVisit{WorkflowID: row.WorkflowID, StageID: row.StageID, Visit: visit})
 	}
 	return result, nil
 }
 
-func (r *TaskCostPostgresRepository) summary(ctx context.Context, scope costmodel.Scope) (costmodel.Summary, error) {
-	result := costmodel.Summary{Totals: []costmodel.Amount{}, Stages: []costmodel.Stage{}, Unattributed: []costmodel.Amount{}, Coverage: "unavailable"}
-	aggregate, err := r.queries.CostTaskAggregate(ctx, sqlc.CostTaskAggregateParams{OrganizationID: scope.OrganizationID, WorkspaceID: scope.WorkspaceID, TaskID: scope.TaskID})
+func (r *TaskCostPostgresRepository) Visits(ctx context.Context, scope costmodel.Scope, workflowID, stageID string, after *int64, limit int) (costmodel.VisitPage, error) {
+	var cursor pgtype.Int8
+	if after != nil {
+		cursor = pgtype.Int8{Int64: *after, Valid: true}
+	}
+	rows, err := costVisits(ctx, r.queries, scope, workflowID, stageID, cursor, limit+1)
 	if err != nil {
-		return result, err
+		return costmodel.VisitPage{}, err
 	}
-	result = taskcost.NewUsageSummary(aggregate.RunCount, aggregate.ActiveCount, aggregate.UnavailableCount, aggregate.PartialCount, aggregate.UsableCount, aggregate.Pending, aggregate.Failed)
-	states, err := r.queries.CostStageStates(ctx, sqlc.CostStageStatesParams{OrganizationID: scope.OrganizationID, WorkspaceID: scope.WorkspaceID, TaskID: scope.TaskID})
-	if err != nil {
-		return result, err
+	result := costmodel.VisitPage{Visits: make([]costmodel.Visit, 0, min(len(rows), limit))}
+	if len(rows) > limit {
+		rows = rows[:limit]
+		result.NextCursor = strconv.FormatInt(rows[len(rows)-1].Visit.StageVersion, 10)
 	}
-	indexes := map[string]int{}
-	for _, state := range states {
-		coverage := taskcost.EvidenceCoverage(state.Complete)
-		indexes[state.WorkflowID+"\x00"+state.StageID] = len(result.Stages)
-		result.Stages = append(result.Stages, costmodel.Stage{WorkflowID: state.WorkflowID, StageID: state.StageID, Name: state.StageName, Totals: []costmodel.Amount{}, Visits: []costmodel.Visit{}, Coverage: coverage})
-	}
-	amounts, err := r.queries.CostAmountTotals(ctx, sqlc.CostAmountTotalsParams{OrganizationID: scope.OrganizationID, WorkspaceID: scope.WorkspaceID, TaskID: scope.TaskID})
-	if err != nil {
-		return result, err
-	}
-	for _, amount := range amounts {
-		value := costmodel.Amount{Amount: amount.Amount, Unit: amount.Unit, Source: amount.Source}
-		if amount.TaskTotal {
-			result.Totals = append(result.Totals, value)
-			if amount.Unattributed {
-				result.Unattributed = append(result.Unattributed, value)
-			}
-		} else if i, ok := indexes[amount.WorkflowID+"\x00"+amount.StageID]; ok {
-			result.Stages[i].Totals = append(result.Stages[i].Totals, value)
-		}
-	}
-	visits, err := r.queries.CostVisitRows(ctx, sqlc.CostVisitRowsParams{OrganizationID: scope.OrganizationID, WorkspaceID: scope.WorkspaceID, TaskID: scope.TaskID})
-	if err != nil {
-		return result, err
-	}
-	if len(visits) > 1000 {
-		visits = visits[:1000]
-		result.Truncated = true
-		result.Coverage = "partial"
-	}
-	for _, row := range visits {
-		coverage := taskcost.EvidenceCoverage(row.Complete)
-		visit := costmodel.Visit{StageVersion: row.StageVersion, Name: row.StageName, RunCount: row.RunCount, Coverage: coverage, Totals: []costmodel.Amount{}}
-		if err = json.Unmarshal(row.Totals, &visit.Totals); err != nil {
-			return result, err
-		}
-		visit.Totals = taskcost.SumAmounts(visit.Totals)
-		if i, ok := indexes[row.WorkflowID+"\x00"+row.StageID]; ok {
-			result.Stages[i].Visits = append(result.Stages[i].Visits, visit)
-		}
-	}
-	result.Totals = taskcost.SumAmounts(result.Totals)
-	result.Unattributed = taskcost.SumAmounts(result.Unattributed)
-	for i := range result.Stages {
-		result.Stages[i].Totals = taskcost.SumAmounts(result.Stages[i].Totals)
+	for _, row := range rows {
+		result.Visits = append(result.Visits, row.Visit)
 	}
 	return result, nil
 }

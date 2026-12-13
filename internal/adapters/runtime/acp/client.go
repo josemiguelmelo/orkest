@@ -117,7 +117,7 @@ func (c *client) Prompt(ctx context.Context, id, text string) (agentruntime.Stop
 	}
 	response, err := sdk.SendRequest[json.RawMessage](c.connection, ctx, "session/prompt", sdk.PromptRequest{SessionId: sdk.SessionId(id), Prompt: []sdk.ContentBlock{sdk.TextBlock(text)}})
 	if err != nil {
-		_ = c.promptUsage(id, json.RawMessage(`{}`))
+		logUsageFailure(c.promptUsage(id, json.RawMessage(`{}`)))
 		if ctx.Err() != nil {
 			cancelContext, stop := context.WithTimeout(context.Background(), 5*time.Second)
 			_ = c.Cancel(cancelContext, id)
@@ -131,15 +131,13 @@ func (c *client) Prompt(ctx context.Context, id, text string) (agentruntime.Stop
 		}
 		return "", c.protocolErrorKind(kind, "ACP prompt failed", err)
 	}
-	if usageErr := c.promptUsage(id, response); usageErr != nil {
-		return "", c.protocolError("persist runtime usage failed", usageErr)
-	}
 	var result struct {
 		StopReason string `json:"stopReason"`
 	}
 	if json.Unmarshal(response, &result) != nil {
 		return "", errors.New("invalid prompt response")
 	}
+	logUsageFailure(c.promptUsage(id, response))
 	return agentruntime.StopReason(result.StopReason), nil
 }
 

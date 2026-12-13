@@ -12,6 +12,8 @@ import (
 
 type taskCostReader interface {
 	Summary(context.Context, costmodel.Scope) (costmodel.Summary, error)
+	Overview(context.Context, costmodel.Scope) (costmodel.Summary, error)
+	Visits(context.Context, costmodel.Scope, string, string, *int64, int) (costmodel.VisitPage, error)
 	Runs(context.Context, costmodel.Scope, string, int) (costmodel.RunPage, error)
 	Observations(context.Context, costmodel.Scope, string, string, int) (costmodel.ObservationPage, error)
 }
@@ -29,6 +31,7 @@ func (a taskCostAPI) routes(r chi.Router) {
 	const prefix = "/organizations/{orgID}/workspaces/{workspaceID}/tasks/{taskID}/costs"
 	r.Get(prefix, a.summary)
 	r.Get(prefix+"/runs", a.runs)
+	r.Get(prefix+"/visits", a.visits)
 	r.Get(prefix+"/runs/{runID}/observations", a.observations)
 }
 
@@ -47,7 +50,11 @@ func (a taskCostAPI) summary(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	value, err := a.service.Summary(r.Context(), scope)
+	read := a.service.Summary
+	if r.URL.Query().Get("includeVisits") == "false" {
+		read = a.service.Overview
+	}
+	value, err := read(r.Context(), scope)
 	respond(w, value, err, http.StatusOK)
 }
 
@@ -78,6 +85,30 @@ func (a taskCostAPI) runs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	value, err := a.service.Runs(r.Context(), scope, cursor, limit)
+	respond(w, value, err, http.StatusOK)
+}
+
+func (a taskCostAPI) visits(w http.ResponseWriter, r *http.Request) {
+	scope, ok := a.authorize(w, r)
+	if !ok {
+		return
+	}
+	cursor, limit, ok := costPage(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid_request")
+		return
+	}
+	var after *int64
+	if cursor != "" {
+		version, err := strconv.ParseInt(cursor, 10, 64)
+		if err != nil || version < 0 {
+			writeError(w, http.StatusBadRequest, "invalid_request")
+			return
+		}
+		after = &version
+	}
+	query := r.URL.Query()
+	value, err := a.service.Visits(r.Context(), scope, query.Get("workflowId"), query.Get("stageId"), after, limit)
 	respond(w, value, err, http.StatusOK)
 }
 

@@ -68,10 +68,14 @@ func persistRuntimeUsage(ctx context.Context, q *sqlc.Queries, event runmodel.Ev
 				return err
 			}
 		}
-		gap, err := q.FailedUsageProjectionBefore(ctx, sqlc.FailedUsageProjectionBeforeParams{TaskSessionID: session, AfterJobID: checkpoint.JobID, JobID: jobID})
+		failures, err := q.FailedUsageProjectionBefore(ctx, sqlc.FailedUsageProjectionBeforeParams{
+			TaskSessionID: session, AfterJobID: checkpoint.JobID, JobID: jobID,
+			Source: scope.Source, NativeSessionID: scope.NativeSessionID, AccountingScope: scope.AccountingScope, Epoch: scope.Epoch,
+		})
 		if err != nil {
 			return err
 		}
+		gap := taskcost.HasCumulativeUsageGap(failures)
 		appendOnly := len(data) > 0 && len(revisions) == 1 && checkpoint.CanAppend(value)
 		switch {
 		case appendOnly || (gap && len(data) == 0 && len(revisions) == 1):

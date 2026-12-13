@@ -36,6 +36,15 @@ func (f *costReadFake) Summary(_ context.Context, s costmodel.Scope) (costmodel.
 	return costmodel.Summary{Totals: []costmodel.Amount{{Amount: "0.000000001", Unit: "USD", Source: "reported"}}, Coverage: "partial"}, nil
 }
 
+func (f *costReadFake) Overview(ctx context.Context, s costmodel.Scope) (costmodel.Summary, error) {
+	return f.Summary(ctx, s)
+}
+
+func (f *costReadFake) Visits(_ context.Context, s costmodel.Scope, _, _ string, _ *int64, l int) (costmodel.VisitPage, error) {
+	f.called, f.scope, f.limit = true, s, l
+	return costmodel.VisitPage{Visits: []costmodel.Visit{}}, nil
+}
+
 func (f *costReadFake) Runs(_ context.Context, s costmodel.Scope, c string, l int) (costmodel.RunPage, error) {
 	f.called = true
 	f.scope = s
@@ -54,7 +63,7 @@ func (f *costReadFake) Observations(_ context.Context, s costmodel.Scope, r, c s
 }
 
 func TestTaskCostsAuthorizeEveryReadBeforeQuery(t *testing.T) {
-	for _, suffix := range []string{"", "/runs", "/runs/run/observations"} {
+	for _, suffix := range []string{"", "/visits", "/runs", "/runs/run/observations"} {
 		t.Run(suffix, func(t *testing.T) {
 			access := &costAccessFake{err: problem.ErrForbidden}
 			reader := &costReadFake{}

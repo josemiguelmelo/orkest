@@ -17,6 +17,7 @@ export const zTaskCostStage = z.object({
     stageId: z.string(),
     name: z.string(),
     totals: z.array(zTaskCostAmount),
+    visitCount: z.coerce.bigint().min(BigInt('-9223372036854775808'), { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }).optional(),
     visits: z.array(zTaskCostVisit),
     coverage: z.string()
 });
@@ -28,6 +29,10 @@ export const zTaskCostSummary = z.object({
     provisional: z.boolean(),
     runCount: z.coerce.bigint().min(BigInt('-9223372036854775808'), { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     truncated: z.boolean()
+});
+export const zTaskCostVisitPage = z.object({
+    visits: z.array(zTaskCostVisit).max(100),
+    nextCursor: z.string().optional()
 });
 /**
  * Native billable categories where known. Categories may overlap according to source semantics and must not be added without qualification.
@@ -847,10 +852,28 @@ export const zGetTaskCostsPath = z.object({
     workspaceID: z.string(),
     taskID: z.string()
 });
+export const zGetTaskCostsQuery = z.object({
+    includeVisits: z.boolean().optional().default(true)
+});
 /**
  * Task cost summary
  */
 export const zGetTaskCostsResponse = zTaskCostSummary;
+export const zListTaskCostVisitsPath = z.object({
+    orgID: z.string(),
+    workspaceID: z.string(),
+    taskID: z.string()
+});
+export const zListTaskCostVisitsQuery = z.object({
+    workflowId: z.string().min(1),
+    stageId: z.string().min(1),
+    after: z.string().max(2048).optional(),
+    limit: z.int().gte(1).lte(100).optional().default(25)
+});
+/**
+ * Visit page
+ */
+export const zListTaskCostVisitsResponse = zTaskCostVisitPage;
 export const zListTaskCostRunsPath = z.object({
     orgID: z.string(),
     workspaceID: z.string(),
