@@ -85,6 +85,9 @@ func NewRouter(ctx context.Context, deps RouterDependencies) (*chi.Mux, error) {
 	if deps.Launches == nil {
 		return nil, fmt.Errorf("task launch service is required")
 	}
+	if deps.TaskCosts == nil {
+		return nil, fmt.Errorf("task cost service is required")
+	}
 	if deps.DirectChats == nil {
 		return nil, fmt.Errorf("direct chat service is required")
 	}
@@ -158,9 +161,7 @@ func NewRouter(ctx context.Context, deps RouterDependencies) (*chi.Mux, error) {
 			artifactAPI{service: deps.Artifacts}.routes(api)
 			workflowAPI{service: deps.Workflows}.routes(api)
 			taskRunAPI{tasks: deps.Tasks, launches: deps.Launches}.routes(api)
-			if deps.TaskCosts != nil {
-				taskCostAPI{tasks: deps.Tasks, service: deps.TaskCosts}.routes(api)
-			}
+			taskCostAPI{tasks: deps.Tasks, service: deps.TaskCosts}.routes(api)
 			directChatAPI{chats: deps.DirectChats, agents: deps.Agents, workspaces: deps.Workspaces}.routes(api)
 			taskIntegrationAPI{service: deps.Integrations}.routes(api)
 			scheduledJobAPI{service: deps.ScheduledJobs, launches: deps.Launches, dispatcher: deps.JobDispatcher}.routes(api)
