@@ -12,8 +12,8 @@ metadata:
   namespace: default
 rules:
   - apiGroups: [""]
-    resources: ["pods", "services", "secrets"]
-    verbs: ["get", "create", "delete"]
+    resources: ["pods", "services", "configmaps", "secrets"]
+    verbs: ["get", "list", "create", "delete"]
   - apiGroups: [""]
     resources: ["pods/log"]
     verbs: ["get"]

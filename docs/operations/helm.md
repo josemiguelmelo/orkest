@@ -81,10 +81,11 @@ capacity, or `storage.claimName` to use an existing claim. The claim is mounted 
 subdirectory. The chart keeps its PVC when the Helm release is removed.
 
 The platform runs as UID/GID 1000, and worker Pods use the same IDs to access the
-shared claim. The platform service account has namespaced Pod, Service, Secret,
-and Pod-log permissions. Worker Pods use a separate service account with token
-automount disabled. The chart fixes the deployment at one replica because
-multi-instance coordination is not qualified.
+shared claim. The platform service account has namespaced Pod, Service,
+ConfigMap, and Secret get/create/delete permissions, plus list permissions for
+startup reconciliation and Pod-log access. Worker Pods use a separate service
+account with token automount disabled. The chart fixes the deployment at one
+replica because multi-instance coordination is not qualified.
 
 Permit platform-to-worker control traffic on TCP 8081 and worker-to-platform MCP
 traffic. Keep worker Services internal. The chart does not create network
