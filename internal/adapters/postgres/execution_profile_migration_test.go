@@ -4,11 +4,14 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/josemiguelmelo/orkest/db/migrations"
 	"github.com/josemiguelmelo/orkest/internal/platform/ids"
+	"github.com/pressly/goose/v3"
 )
 
 // TestExecutionProfileMigration isolates this migration from unrelated historical migrations.
@@ -66,7 +69,7 @@ func TestExecutionProfileMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source, err = migrations.FS.ReadFile("0057_prebuilt_execution_images.sql")
+	source, err = migrations.FS.ReadFile("0062_prebuilt_execution_images.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,8 +77,28 @@ func TestExecutionProfileMigration(t *testing.T) {
 	if !ok {
 		t.Fatal("missing prebuilt rollback")
 	}
-	if _, err = pool.Exec(ctx, prebuiltUp); err != nil {
+	migrationDB := stdlib.OpenDBFromPool(pool)
+	defer func() { _ = migrationDB.Close() }()
+	// Reproduce a database whose Goose history includes another branch's version 57 and 58.
+	placeholder := []byte("-- +goose Up\nSELECT 1;")
+	earlier, err := goose.NewProvider(goose.DialectPostgres, migrationDB, fstest.MapFS{
+		"0057_runtime_usage.sql":            {Data: placeholder},
+		"0058_runtime_usage_projection.sql": {Data: placeholder},
+	})
+	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := earlier.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider(goose.DialectPostgres, migrationDB, fstest.MapFS{
+		"0062_prebuilt_execution_images.sql": {Data: source},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if results, err := provider.Up(ctx); err != nil || len(results) != 1 {
+		t.Fatalf("prebuilt migration after other branch: %v, %v", results, err)
 	}
 	db := &PostgresDatabase{pool: pool}
 	repo := NewExecutionProfileRepository(db)
@@ -88,6 +111,14 @@ func TestExecutionProfileMigration(t *testing.T) {
 		t.Fatalf("legacy attempt not claimable: %+v, %v", attempt, err)
 	}
 	testExecutionProfiles(t, db, "workspace")
+	// Reapplying the DDL must preserve data from installations that ran the original version.
+	if _, err := pool.Exec(ctx, prebuiltUp); err != nil {
+		t.Fatal(err)
+	}
+	profiles, err := repo.List(ctx, "workspace")
+	if err != nil || len(profiles) != 2 || profiles[0].PrebuiltImage != "example.com/java-agentctl:21" {
+		t.Fatalf("prebuilt profile data after reapplying DDL: %+v, %v", profiles, err)
+	}
 	if _, err = pool.Exec(ctx, prebuiltDown); err == nil {
 		t.Fatal("prebuilt rollback accepted with prebuilt history")
 	}

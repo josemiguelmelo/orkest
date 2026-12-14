@@ -2,6 +2,7 @@ package executionprofile
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -46,7 +47,12 @@ func (w *ExecutionProfileWorker) runWorker(ctx context.Context) {
 			return
 		}
 		if err := w.process(ctx); err != nil {
-			w.logger.Error("image build queue operation failed", "error_type", fmt.Sprintf("%T", err))
+			var state interface{ SQLState() string }
+			if errors.As(err, &state) {
+				w.logger.Error("image build queue operation failed", "error_type", fmt.Sprintf("%T", err), "sqlstate", state.SQLState())
+			} else {
+				w.logger.Error("image build queue operation failed", "error_type", fmt.Sprintf("%T", err))
+			}
 		}
 		select {
 		case <-ctx.Done():

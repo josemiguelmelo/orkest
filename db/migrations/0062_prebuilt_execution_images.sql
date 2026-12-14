@@ -1,9 +1,9 @@
 -- +goose Up
 ALTER TABLE execution_profiles
-    ADD COLUMN prebuilt_image text NOT NULL DEFAULT '';
+    ADD COLUMN IF NOT EXISTS prebuilt_image text NOT NULL DEFAULT '';
 ALTER TABLE execution_profile_builds
-    ADD COLUMN prebuilt_image text NOT NULL DEFAULT '',
-    ADD COLUMN resolved_prebuilt text NOT NULL DEFAULT '';
+    ADD COLUMN IF NOT EXISTS prebuilt_image text NOT NULL DEFAULT '',
+    ADD COLUMN IF NOT EXISTS resolved_prebuilt text NOT NULL DEFAULT '';
 
 -- +goose Down
 -- Remove prebuilt profiles and attempts before rolling back this migration.
