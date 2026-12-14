@@ -22,6 +22,7 @@ import (
 	"github.com/josemiguelmelo/orkest/internal/adapters/imagebuild"
 	"github.com/josemiguelmelo/orkest/internal/adapters/imagebuild/buildkit"
 	dockerimage "github.com/josemiguelmelo/orkest/internal/adapters/imagebuild/docker"
+	kubernetesimage "github.com/josemiguelmelo/orkest/internal/adapters/imagebuild/kubernetes"
 	githubprovider "github.com/josemiguelmelo/orkest/internal/adapters/integrations/coderepository/providers/github"
 	gitlabprovider "github.com/josemiguelmelo/orkest/internal/adapters/integrations/coderepository/providers/gitlab"
 	githubcloud "github.com/josemiguelmelo/orkest/internal/adapters/integrations/taskintegration/providers/githubcloud"
@@ -214,7 +215,8 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 	executionProfileRepository := postgres.NewExecutionProfileRepository(database)
 	profileImages := map[coreruntime.Runtime]string{coreruntime.OpenCode: config.AgentctlOpencodeImage, coreruntime.ClaudeCode: config.AgentctlClaudeCodeImage, coreruntime.Codex: config.AgentctlCodexImage, coreruntime.GitHubCopilot: config.AgentctlGitHubCopilotImage, coreruntime.Kiro: config.AgentctlKiroImage}
 	executorName := strings.TrimSpace(config.Executor)
-	supportsPrebuiltImages := executorName == "" || strings.EqualFold(executorName, string(executors.Docker))
+	dockerExecutor := executorName == "" || strings.EqualFold(executorName, string(executors.Docker))
+	supportsPrebuiltImages := dockerExecutor || kubernetesExecutor
 	imageRepository := config.ExecutionImageRepository
 	if kubernetesExecutor {
 		imageRepository = ""
@@ -228,6 +230,31 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 	launchRepo := postgres.NewAgentLaunchPostgresRepository(database, secretBox)
 	client := agentctlhttp.NewHTTPAgentctlClient(httplog.PropagatingHTTPClient(&http.Client{Timeout: 10 * time.Second}))
 	providers := []coderepository.CodingProvider{githubprovider.NewGitHubProvider(), gitlabprovider.NewGitLabCloudProvider(), gitlabprovider.NewGitLabServerProvider()}
+	kubernetesConfig := kubernetesengine.EngineConfig{
+		Namespace:               config.Kubernetes.Namespace,
+		InstallationID:          config.Kubernetes.InstallationID,
+		DataPVC:                 config.Kubernetes.DataPVC,
+		DataSubpath:             config.Kubernetes.DataSubpath,
+		ServiceAccount:          config.Kubernetes.ServiceAccount,
+		UID:                     parsePositiveInt64(config.Kubernetes.UID, int64(os.Getuid())),
+		GID:                     parsePositiveInt64(config.Kubernetes.GID, int64(os.Getgid())),
+		StartupTimeout:          parseDuration(config.Kubernetes.StartupTimeout, 2*time.Minute),
+		TerminationGraceSeconds: parsePositiveInt64(config.Kubernetes.TerminationGrace, 10),
+		CredentialSources:       credentialSources(config.Kubernetes.CodexAuthSecret, config.Kubernetes.CodexAuthSecretKey),
+		ImagePullSecrets:        splitEnvironmentNames(config.Kubernetes.ImagePullSecrets),
+		CPURequest:              config.Kubernetes.CPURequest,
+		MemoryRequest:           config.Kubernetes.MemoryRequest,
+		CPULimit:                config.Kubernetes.CPULimit,
+		MemoryLimit:             config.Kubernetes.MemoryLimit,
+	}
+	var validator executionprofile.PrebuiltValidator
+	if kubernetesExecutor {
+		kubernetesConfig.Client, err = kubernetesengine.NewInClusterAPI()
+		if err != nil {
+			return fmt.Errorf("initialize Kubernetes API: %w", err)
+		}
+		validator = kubernetesimage.NewValidator(kubernetesConfig)
+	}
 	executorSelection, executorErr := executors.New(ctx, executors.Config{
 		Editor:                   executors.EditorConfig{Image: config.EditorImage, ReadOnlyImage: config.EditorReadonlyImage},
 		Kind:                     config.Executor,
@@ -240,23 +267,7 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 		Environment:              map[string]string{"ORKEST_GIT_AUTHOR_NAME": config.GitAuthorName, "ORKEST_GIT_AUTHOR_EMAIL": config.GitAuthorEmail},
 		CodingProviders:          providers,
 		CodingCredentialResolver: codeRepositories,
-		Kubernetes: kubernetesengine.EngineConfig{
-			Namespace:               config.Kubernetes.Namespace,
-			InstallationID:          config.Kubernetes.InstallationID,
-			DataPVC:                 config.Kubernetes.DataPVC,
-			DataSubpath:             config.Kubernetes.DataSubpath,
-			ServiceAccount:          config.Kubernetes.ServiceAccount,
-			UID:                     parsePositiveInt64(config.Kubernetes.UID, int64(os.Getuid())),
-			GID:                     parsePositiveInt64(config.Kubernetes.GID, int64(os.Getgid())),
-			StartupTimeout:          parseDuration(config.Kubernetes.StartupTimeout, 2*time.Minute),
-			TerminationGraceSeconds: parsePositiveInt64(config.Kubernetes.TerminationGrace, 10),
-			CredentialSources:       credentialSources(config.Kubernetes.CodexAuthSecret, config.Kubernetes.CodexAuthSecretKey),
-			ImagePullSecrets:        splitEnvironmentNames(config.Kubernetes.ImagePullSecrets),
-			CPURequest:              config.Kubernetes.CPURequest,
-			MemoryRequest:           config.Kubernetes.MemoryRequest,
-			CPULimit:                config.Kubernetes.CPULimit,
-			MemoryLimit:             config.Kubernetes.MemoryLimit,
-		},
+		Kubernetes:               kubernetesConfig,
 	})
 	if executorErr != nil {
 		return fmt.Errorf("initialize agent executor: %w", executorErr)
@@ -366,7 +377,8 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 	var runnerWG sync.WaitGroup
 	runnerWG.Add(1)
 	go func() { defer runnerWG.Done(); editorService.Run(runnerCtx) }()
-	if imageRepository != "" || supportsPrebuiltImages {
+	var builder executionprofile.Builder
+	if imageRepository != "" || dockerExecutor {
 		registry := imagebuild.RegistryMapping{
 			DockerHost:   config.DockerRegistryHost,
 			BuildKitHost: config.BuildKitRegistryHost,
@@ -376,11 +388,9 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 			stopRunner()
 			return buildErr
 		}
-		var validator executionprofile.PrebuiltValidator
-		if supportsPrebuiltImages {
+		if dockerExecutor {
 			validator = imageStore
 		}
-		var builder executionprofile.Builder
 		if imageRepository != "" {
 			builder, buildErr = newImageBuilder(config.ImageBuilder, imageStore, buildkit.Config{
 				Binary:     config.BuildctlBinary,
@@ -396,6 +406,8 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 				return buildErr
 			}
 		}
+	}
+	if builder != nil || validator != nil {
 		workerCount := 1
 		if configured, parseErr := strconv.Atoi(config.ExecutionProfileBuildWorkers); parseErr == nil && configured > 0 {
 			workerCount = configured

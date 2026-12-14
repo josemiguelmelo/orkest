@@ -6,7 +6,7 @@
 
 ## Prerequisites
 
-- A Docker deployment with the Docker CLI and registry access for [image validation](../operations/image-builds.md). Toolchain composition also needs an image builder and output repository.
+- A Docker or Kubernetes deployment with registry access for [image validation](../operations/image-builds.md). Toolchain composition requires Docker, an image builder, and an output repository.
 - Published registry references; no local-only aliases.
 - Images must come from trusted publishers. See the [trust boundary](../operations/image-builds.md#cleanup-and-trust-boundary).
 
@@ -31,7 +31,7 @@
 
 1. Derive from a published Orkest agentctl image for a runtime you intend to use, pinned by digest.
 2. Install your project's tools and keep the `/usr/local/bin/agentctl` entrypoint and pinned versions of any supported runtimes you include. Preserve their executable permissions and the writable workspace and state paths.
-3. Publish the final image to a registry reachable by the Docker daemon. Select **Prebuilt execution image** in the profile and enter the published reference.
+3. Publish the final image to a registry reachable by the configured executor. Kubernetes also requires registry access from the platform. Select **Prebuilt execution image** in the profile and enter the published reference.
 4. Save the profile. Orkest resolves the reference to a digest and detects which supported runtimes are installed at their pinned versions. Once ready, the profile uses that digest for launches. To adopt a newer image under the same tag, save again.
 
 Orkest pulls the image for validation and launches it directly. The publisher manages

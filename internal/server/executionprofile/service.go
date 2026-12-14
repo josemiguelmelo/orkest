@@ -16,7 +16,7 @@ import (
 
 var ErrNotConfigured = errors.New("execution image registry is not configured")
 
-var ErrPrebuiltExecutorUnsupported = errors.New("prebuilt execution images require the Docker executor")
+var ErrPrebuiltExecutorUnsupported = errors.New("this executor does not support prebuilt execution images")
 
 type ExecutionProfileService struct {
 	supportsPrebuiltImages bool

@@ -59,7 +59,11 @@ func (f *fakeAPI) Do(_ context.Context, method, requestPath string, body any) (m
 
 func TestKubernetesInfrastructureEngineRunsAnUnrecognizedWorkload(t *testing.T) {
 	api := newFakeAPI()
-	instance, err := New(EngineConfig{DataRoot: t.TempDir(), Namespace: "orkest", InstallationID: "install", DataPVC: "task-data", UID: 1000, GID: 1000, CredentialSources: map[string]engine.CredentialSource{"opaque-token": {Secret: "credential-secret", Key: "auth"}}, Client: api})
+	instance, err := New(EngineConfig{
+		DataRoot: t.TempDir(), Namespace: "orkest", InstallationID: "install", DataPVC: "task-data",
+		UID: 1000, GID: 1000, Client: api, ServiceAccount: "workers", ImagePullSecrets: []string{"registry"},
+		CredentialSources: map[string]engine.CredentialSource{"opaque-token": {Secret: "credential-secret", Key: "auth"}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,6 +95,11 @@ func TestKubernetesInfrastructureEngineRunsAnUnrecognizedWorkload(t *testing.T) 
 		t.Fatal(err)
 	}
 	created := api.resources[instance.resourcePath("pods", name)]
+	pulls := nested(created, "spec", "imagePullSecrets").([]any)
+	if len(pulls) != 1 || pulls[0].(map[string]any)["name"] != "registry" ||
+		nested(created, "spec", "serviceAccountName") != "workers" || nested(created, "spec", "automountServiceAccountToken") != false {
+		t.Fatalf("unexpected workload identity and registry configuration: %#v", nested(created, "spec"))
+	}
 	containerSpec := nested(created, "spec", "containers").([]any)[0].(map[string]any)
 	if containerSpec["image"] != "example.invalid/arbitrary:1" {
 		t.Fatalf("created container = %#v", containerSpec)

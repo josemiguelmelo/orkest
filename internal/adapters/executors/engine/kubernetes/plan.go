@@ -382,6 +382,17 @@ func (e *Engine) startPlanResources(ctx context.Context, plan engine.WorkloadPla
 		"metadata": map[string]any{"name": name, "namespace": e.config.Namespace, "labels": labels, "annotations": annotations},
 		"spec":     map[string]any{"restartPolicy": map[engine.RestartPolicy]string{engine.RestartNever: "Never", engine.RestartOnFailure: "OnFailure"}[workload.Restart], "automountServiceAccountToken": false, "terminationGracePeriodSeconds": e.config.TerminationGraceSeconds, "securityContext": map[string]any{"runAsNonRoot": true, "runAsUser": runAsUID, "runAsGroup": runAsGID}, "containers": []any{containerSpec}, "volumes": credentialVolumes},
 	}
+	podSpec := resource["spec"].(map[string]any)
+	if e.config.ServiceAccount != "" {
+		podSpec["serviceAccountName"] = e.config.ServiceAccount
+	}
+	if len(e.config.ImagePullSecrets) > 0 {
+		pullSecrets := make([]map[string]string, 0, len(e.config.ImagePullSecrets))
+		for _, secret := range e.config.ImagePullSecrets {
+			pullSecrets = append(pullSecrets, map[string]string{"name": secret})
+		}
+		podSpec["imagePullSecrets"] = pullSecrets
+	}
 	created, err := e.ensureResource(ctx, e.resourcePath("pods", name), resource, labels)
 	if err != nil {
 		return engine.ResourceGroup{}, fmt.Errorf("create Kubernetes infrastructure workload: %w", err)
