@@ -27,8 +27,7 @@ const messages: Record<string, string> = {
   invalid_question: 'Check the question and your answer, then try again.',
   invalid_answer: 'Your answer does not match the requested fields.',
 
-  prebuilt_execution_images_not_configured:
-    'Ask your administrator to enable ORKEST_PREBUILT_EXECUTION_IMAGES on the Docker deployment.',
+  prebuilt_executor_unsupported: 'Prebuilt execution images require a Docker executor.',
   execution_images_not_configured:
     'Image building is not configured. Ask your administrator to set ORKEST_EXECUTION_IMAGE_REPOSITORY to a registry repository.',
   invalid_request: 'Some values are invalid. Check the form and try again.',

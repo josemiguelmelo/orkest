@@ -213,12 +213,13 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 	workspaceEnvironment := workspaceenv.NewWorkspaceEnvironmentService(postgres.NewWorkspaceEnvironmentPostgresRepository(database), workspaces, secretBox)
 	executionProfileRepository := postgres.NewExecutionProfileRepository(database)
 	profileImages := map[coreruntime.Runtime]string{coreruntime.OpenCode: config.AgentctlOpencodeImage, coreruntime.ClaudeCode: config.AgentctlClaudeCodeImage, coreruntime.Codex: config.AgentctlCodexImage, coreruntime.GitHubCopilot: config.AgentctlGitHubCopilotImage, coreruntime.Kiro: config.AgentctlKiroImage}
-	prebuiltEnabled := config.PrebuiltExecutionImages && (strings.EqualFold(strings.TrimSpace(config.Executor), "docker") || strings.TrimSpace(config.Executor) == "")
+	executorName := strings.TrimSpace(config.Executor)
+	supportsPrebuiltImages := executorName == "" || strings.EqualFold(executorName, string(executors.Docker))
 	imageRepository := config.ExecutionImageRepository
 	if kubernetesExecutor {
 		imageRepository = ""
 	}
-	executionProfileService := executionprofile.NewExecutionProfileService(executionProfileRepository, workspaces, imageRepository, profileImages, prebuiltEnabled)
+	executionProfileService := executionprofile.NewExecutionProfileService(executionProfileRepository, workspaces, imageRepository, profileImages, supportsPrebuiltImages)
 	agentRepository := postgres.NewAgentPostgresRepository(database, secretBox)
 	agentRuntimeProfileRepository := postgres.NewAgentRuntimeProfilePostgresRepository(database, secretBox)
 	agentRuntimeProfiles := agentruntimeprofile.NewAgentRuntimeProfileService(agentRuntimeProfileRepository, workspaces)
@@ -365,7 +366,7 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 	var runnerWG sync.WaitGroup
 	runnerWG.Add(1)
 	go func() { defer runnerWG.Done(); editorService.Run(runnerCtx) }()
-	if imageRepository != "" || prebuiltEnabled {
+	if imageRepository != "" || supportsPrebuiltImages {
 		registry := imagebuild.RegistryMapping{
 			DockerHost:   config.DockerRegistryHost,
 			BuildKitHost: config.BuildKitRegistryHost,
@@ -376,7 +377,7 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 			return buildErr
 		}
 		var validator executionprofile.PrebuiltValidator
-		if prebuiltEnabled {
+		if supportsPrebuiltImages {
 			validator = imageStore
 		}
 		var builder executionprofile.Builder

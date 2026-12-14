@@ -16,18 +16,18 @@ import (
 
 var ErrNotConfigured = errors.New("execution image registry is not configured")
 
-var ErrPrebuiltNotConfigured = errors.New("prebuilt execution image validation is not configured")
+var ErrPrebuiltExecutorUnsupported = errors.New("prebuilt execution images require the Docker executor")
 
 type ExecutionProfileService struct {
-	prebuiltEnabled   bool
-	profileRepository ExecutionProfileRepository
-	access            WorkspaceAccess
-	imageRepository   string
-	images            map[coreruntime.Runtime]string
+	supportsPrebuiltImages bool
+	profileRepository      ExecutionProfileRepository
+	access                 WorkspaceAccess
+	imageRepository        string
+	images                 map[coreruntime.Runtime]string
 }
 
-func NewExecutionProfileService(profileRepository ExecutionProfileRepository, access WorkspaceAccess, imageRepository string, images map[coreruntime.Runtime]string, prebuiltEnabled bool) *ExecutionProfileService {
-	return &ExecutionProfileService{profileRepository: profileRepository, access: access, imageRepository: imageRepository, images: images, prebuiltEnabled: prebuiltEnabled}
+func NewExecutionProfileService(profileRepository ExecutionProfileRepository, access WorkspaceAccess, imageRepository string, images map[coreruntime.Runtime]string, supportsPrebuiltImages bool) *ExecutionProfileService {
+	return &ExecutionProfileService{profileRepository: profileRepository, access: access, imageRepository: imageRepository, images: images, supportsPrebuiltImages: supportsPrebuiltImages}
 }
 
 func (s *ExecutionProfileService) List(ctx context.Context, user, org, ws string) ([]executionprofilemodel.Profile, error) {
@@ -79,8 +79,8 @@ func (s *ExecutionProfileService) Save(ctx context.Context, user, org, ws, id st
 	input.ImageSource = source
 	if source == executionprofilemodel.ImageSourcePrebuilt {
 		input.Runtime = ""
-		if !s.prebuiltEnabled {
-			return executionprofilemodel.Profile{}, ErrPrebuiltNotConfigured
+		if !s.supportsPrebuiltImages {
+			return executionprofilemodel.Profile{}, ErrPrebuiltExecutorUnsupported
 		}
 	} else {
 		if !input.Runtime.Available() {

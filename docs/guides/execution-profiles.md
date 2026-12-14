@@ -6,7 +6,7 @@
 
 ## Prerequisites
 
-- A Docker deployment with operator-enabled [image validation](../operations/image-builds.md) and registry access. Toolchain composition also needs an image builder and output repository.
+- A Docker deployment with the Docker CLI and registry access for [image validation](../operations/image-builds.md). Toolchain composition also needs an image builder and output repository.
 - Published registry references; no local-only aliases.
 - Images must come from trusted publishers. See the [trust boundary](../operations/image-builds.md#cleanup-and-trust-boundary).
 
