@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/josemiguelmelo/orkest/internal/adapters/imagebuild"
 	coreruntime "github.com/josemiguelmelo/orkest/internal/contracts/runtimecatalog"
 	executionprofilemodel "github.com/josemiguelmelo/orkest/internal/server/executionprofile/model"
 )
@@ -76,7 +77,7 @@ func TestRuntimeProbeMatchesPinnedVersions(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if got := runtimeProbe(test.runtime, test.version); got != test.want {
+			if got := imagebuild.RuntimeProbe(test.runtime, test.version); got != test.want {
 				t.Fatalf("runtime probe = %q, want %q", got, test.want)
 			}
 		})

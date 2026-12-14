@@ -74,9 +74,26 @@ shared-volume provisioner, all five runtimes, platform restart, or live session
 continuation. Operators must provision the documented network rules for
 platform-to-worker control traffic and worker-to-platform MCP traffic.
 
-The current execution-profile image builder still uses the Docker image store;
-profile build and validation in a Docker-free Kubernetes installation are not
-supported yet. Kubeconfig-based remote clusters and end-to-end failure/recovery
+Prebuilt execution profiles use the registry API and a short-lived Kubernetes
+validation Job. Apply the Job permissions and validation NetworkPolicy from
+[kubernetes-rbac.yaml](kubernetes-rbac.yaml) in the workload namespace. Use a
+CNI that enforces NetworkPolicy and ensure other policies do not grant the
+validation Pods ingress or egress. The Job uses the workload UID/GID and
+image-pull settings, temporary volumes, and no workspace credentials or
+service-account token. The deadline bounds probes after platform loss, and the
+Job TTL removes finished Jobs and their Pods.
+
+The platform must reach the registry over HTTPS. For private registries, mount
+a Docker-format credential file at `$DOCKER_CONFIG/config.json` in the
+platform Pod for digest resolution and image configuration inspection.
+Configure `ORKEST_KUBERNETES_IMAGE_PULL_SECRETS` for the kubelet to pull the
+same image for validation and execution. Image references are pinned to a Linux
+manifest for the platform binary's architecture. Use a workload node pool
+with that architecture. Live registry and cluster verification is documented
+in [image builds](../../operations/image-builds.md).
+
+Toolchain composition remains Docker-backed and is disabled on Kubernetes.
+Kubeconfig-based remote clusters and end-to-end failure/recovery
 qualification remain unsupported or unverified. The Kubernetes engine does not
 implement task-editor workloads; editor starts remain unavailable because the
 required protected sharing, private gateway routing, denied egress and confirmed
