@@ -122,6 +122,9 @@ export declare const getWorkspaceHostMounts: <ThrowOnError extends boolean = fal
 export declare const putWorkspaceHostMounts: <ThrowOnError extends boolean = false>(options: Options<PutWorkspaceHostMountsData, ThrowOnError>) => RequestResult<PutWorkspaceHostMountsResponses, PutWorkspaceHostMountsErrors, ThrowOnError>;
 export declare const listWorkspaceEnvironment: <ThrowOnError extends boolean = false>(options: Options<ListWorkspaceEnvironmentData, ThrowOnError>) => RequestResult<ListWorkspaceEnvironmentResponses, ListWorkspaceEnvironmentErrors, ThrowOnError>;
 export declare const deleteWorkspaceEnvironment: <ThrowOnError extends boolean = false>(options: Options<DeleteWorkspaceEnvironmentData, ThrowOnError>) => RequestResult<DeleteWorkspaceEnvironmentResponses, DeleteWorkspaceEnvironmentErrors, ThrowOnError>;
+/**
+ * CODEX_AUTH_JSON accepts a pasted Codex ChatGPT login as a secret. Remove the workspace API key before configuring this login.
+ */
 export declare const putWorkspaceEnvironment: <ThrowOnError extends boolean = false>(options: Options<PutWorkspaceEnvironmentData, ThrowOnError>) => RequestResult<PutWorkspaceEnvironmentResponses, PutWorkspaceEnvironmentErrors, ThrowOnError>;
 export declare const removeWorkspaceMember: <ThrowOnError extends boolean = false>(options: Options<RemoveWorkspaceMemberData, ThrowOnError>) => RequestResult<RemoveWorkspaceMemberResponses, RemoveWorkspaceMemberErrors, ThrowOnError>;
 export declare const setWorkspaceMember: <ThrowOnError extends boolean = false>(options: Options<SetWorkspaceMemberData, ThrowOnError>) => RequestResult<SetWorkspaceMemberResponses, SetWorkspaceMemberErrors, ThrowOnError>;

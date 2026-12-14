@@ -83,6 +83,7 @@ func (d *TaskDispatcher) continueTaskSession(ctx context.Context, userID, organi
 				environment[name] = oldValue
 			}
 		}
+		preserveCodexLogin(config, environment)
 		config.Environment = environment
 	}
 	if err = d.resolveTaskRepositories(ctx, userID, organizationID, value, &config); err != nil {
@@ -205,4 +206,18 @@ func (d *TaskDispatcher) resolveAgentCapabilities(ctx context.Context, organizat
 		}
 	}
 	return nil
+}
+
+// Keep the saved credential mode when a workspace changes its Codex settings.
+func preserveCodexLogin(config orchestrationmodel.RunConfig, environment map[string]string) {
+	if config.Runtime != coreruntime.Codex {
+		return
+	}
+	for _, name := range []string{coreruntime.CodexAuthJSON, "OPENAI_API_KEY", "CODEX_API_KEY"} {
+		if value, ok := config.Environment[name]; ok {
+			environment[name] = value
+		} else {
+			delete(environment, name)
+		}
+	}
 }

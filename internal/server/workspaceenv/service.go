@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	modelerrors "github.com/josemiguelmelo/orkest/internal/contracts/problem"
+	runtimecatalog "github.com/josemiguelmelo/orkest/internal/contracts/runtimecatalog"
 	"github.com/josemiguelmelo/orkest/internal/platform/secretbox"
 	workspaceenvmodel "github.com/josemiguelmelo/orkest/internal/server/workspaceenv/model"
 )
@@ -50,6 +51,21 @@ func (s *WorkspaceEnvironmentService) Put(ctx context.Context, userID, orgID, wo
 	}
 	if !validName(name) || strings.ContainsRune(input.Value, '\x00') || len(input.Value) > 65536 {
 		return modelerrors.ErrInvalid
+	}
+	if name == runtimecatalog.CodexAuthJSON && (!input.Secret || runtimecatalog.ValidateCodexAuthJSON(input.Value) != nil) {
+		return fmt.Errorf("%w: paste a ChatGPT Codex auth.json as a secret", modelerrors.ErrInvalid)
+	}
+	if name == runtimecatalog.CodexAuthJSON || name == "OPENAI_API_KEY" || name == "CODEX_API_KEY" {
+		stored, err := s.repository.List(ctx, workspaceID)
+		if err != nil {
+			return err
+		}
+		for _, item := range stored {
+			isKey := item.Name == "OPENAI_API_KEY" || item.Name == "CODEX_API_KEY"
+			if (name == runtimecatalog.CodexAuthJSON && isKey) || (name != runtimecatalog.CodexAuthJSON && item.Name == runtimecatalog.CodexAuthJSON) {
+				return fmt.Errorf("%w: remove the existing Codex credential before changing authentication methods", modelerrors.ErrInvalid)
+			}
+		}
 	}
 	value := input.Value
 	if input.Secret {

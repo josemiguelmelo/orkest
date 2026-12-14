@@ -25,15 +25,16 @@ const (
 )
 
 type ExecutorConfig struct {
-	Engine           engine.InfrastructureEngine
-	Mode             engine.ExecutionMode
-	AgentctlBinary   string
-	Images           map[runtimecatalog.Runtime]string
-	CodexAuthFile    string
-	CodexAuthBinding bool
-	ProviderEnv      []string
-	Environment      map[string]string
-	Repositories     WorkspaceConfig
+	Engine            engine.InfrastructureEngine
+	Mode              engine.ExecutionMode
+	AgentctlBinary    string
+	Images            map[runtimecatalog.Runtime]string
+	CodexAuthFile     string
+	CodexAuthBinding  bool
+	codexAuthExplicit bool
+	ProviderEnv       []string
+	Environment       map[string]string
+	Repositories      WorkspaceConfig
 }
 
 // AgentCtlExecutor owns shared agent launch planning and process control.
@@ -68,6 +69,7 @@ func NewSharedAgentCtlExecutor(config ExecutorConfig) (*AgentCtlExecutor, error)
 		config.AgentctlBinary = binary
 	}
 	codexAuth := strings.TrimSpace(config.CodexAuthFile)
+	config.codexAuthExplicit = codexAuth != "" || config.CodexAuthBinding
 	if codexAuth == "" && config.Mode == engine.ExecutionModeNative {
 		if home, err := os.UserHomeDir(); err == nil {
 			candidate := filepath.Join(home, ".codex", "auth.json")
@@ -101,7 +103,7 @@ func (e *AgentCtlExecutor) StartAgentctl(ctx context.Context, run model.RunConfi
 	if err := mountmodel.Validate(run.HostMounts); err != nil {
 		return model.Process{}, fmt.Errorf("validate agent host mounts: %w", err)
 	}
-	useCodexBinding := e.config.Mode == engine.ExecutionModeContainer && run.Runtime == runtimecatalog.Codex && (e.config.CodexAuthFile != "" || e.config.CodexAuthBinding)
+	useCodexBinding := e.config.Mode == engine.ExecutionModeContainer && e.useLegacyCodexAuth(run)
 	storageID := taskstorage.Identity(run.OrganizationID, run.WorkspaceID, run.TaskID)
 	bindings, err := e.engine.ResolveStorage(ctx, engine.StorageRequest{Owner: run.RunID, Generation: run.RunID, Bindings: []engine.StorageBindingRequest{
 		{Name: "work", StorageID: storageID, Subpath: "work", Durable: true, Create: true, PlatformIO: true},
@@ -154,7 +156,14 @@ func (e *AgentCtlExecutor) StartAgentctl(ctx context.Context, run model.RunConfi
 		Arguments: arguments, Environment: environment, WorkingPath: workTarget,
 		Mounts: mounts, Credentials: credentials, Restart: restart,
 	}
-	return e.startInfrastructure(ctx, run, workload, storageID, workspace.WorkPath, statePath, stateTarget)
+	sharedLogin, err := e.sharedCodexLogin(ctx, run, &workload)
+	if err != nil {
+		return model.Process{}, err
+	}
+	if sharedLogin != nil || workload.Environment[sharedCodexAuthEnvironment] != "" {
+		workload.Arguments = typedArguments(run, workPath, statePath, append(environmentNames, sharedCodexAuthEnvironment), e.config.Mode == engine.ExecutionModeNative)
+	}
+	return e.startInfrastructure(ctx, run, workload, storageID, workspace.WorkPath, statePath, stateTarget, sharedLogin)
 }
 
 type resolvedWorkspace struct {
@@ -165,13 +174,16 @@ type resolvedWorkspace struct {
 	StatePath            string
 }
 
-func (e *AgentCtlExecutor) startInfrastructure(ctx context.Context, run model.RunConfig, workload engine.Workload, storageID, hostWorkPath, statePath, stateTarget string) (model.Process, error) {
+func (e *AgentCtlExecutor) startInfrastructure(ctx context.Context, run model.RunConfig, workload engine.Workload, storageID, hostWorkPath, statePath, stateTarget string, sharedLogin *engine.StorageAttachment) (model.Process, error) {
 	containerMode := workload.Mode == engine.ExecutionModeContainer
 	workTarget := workload.WorkingPath
 	workReadOnly := containerMode
 	storage := []engine.StorageAttachment{
 		{WorkloadID: workload.ID, Binding: "work", StorageID: storageID, Subpath: "work", Target: workTarget, ReadOnly: workReadOnly, Create: true, Durable: true},
 		{WorkloadID: workload.ID, Binding: "agentctl-state", StorageID: storageID, Subpath: "agentctl-state", Target: stateTarget, Create: true, Durable: true},
+	}
+	if sharedLogin != nil {
+		storage = append(storage, *sharedLogin)
 	}
 	if containerMode {
 		if len(run.Repositories) > 0 {
@@ -338,14 +350,16 @@ func (e *AgentCtlExecutor) resolveRunEnvironment(run model.RunConfig) (map[strin
 		allowed = append(allowed, "PATH", "HOME", "TMPDIR", "TMP", "TEMP", "USER", "LOGNAME", "LANG", "LC_ALL", "SYSTEMROOT", "WINDIR", "APPDATA", "LOCALAPPDATA")
 	}
 	overrides := cloneEnvironment(e.config.Environment)
-	if run.Runtime == runtimecatalog.Codex && (e.config.CodexAuthFile != "" || e.config.CodexAuthBinding) {
+	delete(overrides, sharedCodexAuthEnvironment)
+	delete(overrides, runtimecatalog.CodexAuthJSON)
+	if e.useLegacyCodexAuth(run) {
 		if e.config.Mode == engine.ExecutionModeContainer {
 			overrides[codexAuthEnvironment] = codexContainerAuthPath
 		} else {
 			overrides[codexAuthEnvironment] = e.config.CodexAuthFile
 		}
 	}
-	resolved := ResolveEnvironment(os.Environ(), allowed, overrides, []string{codexAuthEnvironment})
+	resolved := ResolveEnvironment(os.Environ(), allowed, overrides, []string{codexAuthEnvironment, sharedCodexAuthEnvironment, runtimecatalog.CodexAuthJSON})
 	values := make(map[string]string, len(resolved))
 	names := make([]string, 0, len(resolved))
 	for _, entry := range resolved {
@@ -407,4 +421,11 @@ func cloneEnvironment(values map[string]string) map[string]string {
 		result[key] = value
 	}
 	return result
+}
+
+func (e *AgentCtlExecutor) useLegacyCodexAuth(run model.RunConfig) bool {
+	return run.Runtime == runtimecatalog.Codex &&
+		run.Environment[runtimecatalog.CodexAuthJSON] == "" &&
+		run.Environment["OPENAI_API_KEY"] == "" && run.Environment["CODEX_API_KEY"] == "" &&
+		(e.config.CodexAuthFile != "" || e.config.CodexAuthBinding)
 }

@@ -328,6 +328,13 @@ function WorkspaceEnvironmentPanel() {
   const values = useQuery(workspaceEnvironmentQuery(scope));
   const refresh = useRefresh();
   const [editing, setEditing] = useState<WorkspaceEnvironmentValue | null | undefined>();
+  const [codexOpen, setCodexOpen] = useState(false);
+  const apiKey = values.data?.find((item) =>
+    ['OPENAI_API_KEY', 'CODEX_API_KEY'].includes(item.name),
+  );
+  const chatGPTLogin = values.data?.find((item) => item.name === 'CODEX_AUTH_JSON');
+  const environment = values.data?.filter((item) => item.name !== 'CODEX_AUTH_JSON');
+
   return (
     <section className="panel">
       <div className="panel-heading">
@@ -346,7 +353,7 @@ function WorkspaceEnvironmentPanel() {
         <Loading />
       ) : values.isError ? (
         <ErrorState error={values.error} retry={() => void values.refetch()} />
-      ) : values.data.length ? (
+      ) : environment?.length ? (
         <div className="table-wrap">
           <table>
             <thead>
@@ -358,7 +365,7 @@ function WorkspaceEnvironmentPanel() {
               </tr>
             </thead>
             <tbody>
-              {values.data.map((item) => (
+              {environment.map((item) => (
                 <tr key={item.name}>
                   <td>
                     <code>{item.name}</code>
@@ -405,6 +412,49 @@ function WorkspaceEnvironmentPanel() {
           Add variables and secrets that your workspace agents need at runtime.
         </Empty>
       )}
+      {values.data && (
+        <div className="panel-heading">
+          <div>
+            <h3>Codex authentication</h3>
+            <p className="muted">
+              {chatGPTLogin
+                ? 'ChatGPT login configured'
+                : apiKey
+                  ? 'OpenAI API key configured'
+                  : 'Choose an OpenAI API key or ChatGPT login.'}
+            </p>
+          </div>
+          {permissions.workspaceAdmin && (
+            <div className="actions">
+              <Button variant="outline" size="sm" onClick={() => setCodexOpen(true)}>
+                {chatGPTLogin || apiKey ? 'Replace credential' : 'Configure Codex'}
+              </Button>
+              {chatGPTLogin && (
+                <ConfirmButton
+                  title="Remove the ChatGPT login?"
+                  description="New Codex sessions will stop using this login. Existing sessions keep their saved login."
+                  onConfirm={async () => {
+                    await data(
+                      sdk.deleteWorkspaceEnvironment({
+                        ...command,
+                        path: { ...path(scope), name: 'CODEX_AUTH_JSON' },
+                      }),
+                    );
+                    await refresh(scope);
+                  }}
+                />
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {codexOpen && (
+        <CodexCredentialEditor
+          apiKeyConfigured={!!apiKey}
+          chatGPTConfigured={!!chatGPTLogin}
+          onClose={() => setCodexOpen(false)}
+        />
+      )}
       {editing !== undefined && (
         <EnvironmentEditor
           key={editing?.name ?? 'new'}
@@ -413,6 +463,98 @@ function WorkspaceEnvironmentPanel() {
         />
       )}
     </section>
+  );
+}
+
+function CodexCredentialEditor({
+  apiKeyConfigured,
+  chatGPTConfigured,
+  onClose,
+}: {
+  apiKeyConfigured: boolean;
+  chatGPTConfigured: boolean;
+  onClose: () => void;
+}) {
+  const { scope } = useApp();
+  const refresh = useRefresh();
+  const action = useAction();
+  const [method, setMethod] = useState(chatGPTConfigured ? 'chatgpt' : 'api-key');
+  const [credential, setCredential] = useState('');
+  const chatGPT = method === 'chatgpt';
+  const conflicting = chatGPT ? apiKeyConfigured : chatGPTConfigured;
+  return (
+    <Dialog
+      title="Codex authentication"
+      open
+      onOpenChange={(open) => {
+        if (!open && !action.pending) onClose();
+      }}
+    >
+      <form
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (conflicting || !credential.trim()) return;
+          if (
+            await action.run(async () => {
+              await data(
+                sdk.putWorkspaceEnvironment({
+                  ...command,
+                  path: { ...path(scope), name: chatGPT ? 'CODEX_AUTH_JSON' : 'OPENAI_API_KEY' },
+                  body: { value: credential, secret: true },
+                }),
+              );
+              await refresh(scope);
+            })
+          )
+            onClose();
+        }}
+      >
+        <Field label="Authentication method">
+          <select
+            value={method}
+            onChange={(event) => {
+              setMethod(event.target.value);
+              setCredential('');
+            }}
+          >
+            <option value="api-key">OpenAI API key</option>
+            <option value="chatgpt">ChatGPT login</option>
+          </select>
+        </Field>
+        {conflicting ? (
+          <p>Remove the existing credential before switching authentication methods.</p>
+        ) : (
+          <Field label={chatGPT ? 'Codex auth.json' : 'OpenAI API key'}>
+            {chatGPT ? (
+              <textarea
+                autoComplete="off"
+                spellCheck={false}
+                rows={7}
+                placeholder="Paste the full contents of auth.json"
+                value={credential}
+                onChange={(event) => setCredential(event.target.value)}
+              />
+            ) : (
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={credential}
+                onChange={(event) => setCredential(event.target.value)}
+              />
+            )}
+          </Field>
+        )}
+        {action.error != null && <ErrorState error={action.error} />}
+        <div className="actions">
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={conflicting || !credential.trim() || action.pending}>
+            Save
+          </Button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 

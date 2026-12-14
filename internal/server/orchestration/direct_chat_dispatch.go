@@ -33,10 +33,17 @@ func (d *TaskDispatcher) StartDirectChat(ctx context.Context, userID, organizati
 		return err
 	}
 	if d.environmentResolver != nil {
-		config.Environment, err = d.environmentResolver.Resolve(ctx, workspaceID)
+		environment, err := d.environmentResolver.Resolve(ctx, workspaceID)
 		if err != nil {
 			return fmt.Errorf("resolve workspace environment: %w", err)
 		}
+		if continuing {
+			if environment == nil {
+				environment = make(map[string]string)
+			}
+			preserveCodexLogin(config, environment)
+		}
+		config.Environment = environment
 	}
 	config.RunID, config.RestoreSession = runID, continuing
 	if err := d.refreshOrkestMCPServer(userID, organizationID, workspaceID, conversationID, &config); err != nil {

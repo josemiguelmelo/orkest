@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	authFileEnvironment = "ORKEST_CODEX_AUTH_FILE"
-	authFileRelative    = "home/.codex/auth.json"
-	maxAuthFileBytes    = 1 << 20
+	sharedAuthEnvironment = "ORKEST_CODEX_SHARED_AUTH_FILE"
+	authFileEnvironment   = "ORKEST_CODEX_AUTH_FILE"
+	authFileRelative      = "home/.codex/auth.json"
+	maxAuthFileBytes      = 1 << 20
 )
 
 // Preparation copies opt-in host Codex credentials into the private runtime
@@ -28,6 +29,11 @@ type Preparation struct{}
 func (Preparation) Prepare(ctx context.Context, input runtimehost.RuntimePreparationInput) (runtimehost.RuntimePreparationResult, error) {
 	if err := ctx.Err(); err != nil {
 		return runtimehost.RuntimePreparationResult{}, err
+	}
+	for _, entry := range input.GrantedEnvironment {
+		if source, ok := strings.CutPrefix(entry, sharedAuthEnvironment+"="); ok {
+			return prepareSharedAuth(input, source)
+		}
 	}
 	granted, copiedAuth, err := prepareAuthFile(input.GrantedEnvironment, input.Paths.RuntimeRoot, input.Restoring)
 	if err != nil {
@@ -162,4 +168,43 @@ func removeEnvironmentValue(environment []string, name string) []string {
 		}
 	}
 	return result
+}
+
+func prepareSharedAuth(input runtimehost.RuntimePreparationInput, source string) (runtimehost.RuntimePreparationResult, error) {
+	fail := func() (runtimehost.RuntimePreparationResult, error) {
+		return runtimehost.RuntimePreparationResult{}, &agentruntime.LaunchError{Message: "shared Codex login is unavailable; reconnect the workspace login"}
+	}
+	if !filepath.IsAbs(source) {
+		return fail()
+	}
+	info, err := os.Lstat(source)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxAuthFileBytes {
+		return fail()
+	}
+	content, err := os.ReadFile(source)
+	if err != nil || authMode(content) != "chatgpt" {
+		return fail()
+	}
+	target := filepath.Join(input.Paths.RuntimeRoot, authFileRelative)
+	parent := filepath.Dir(target)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return fail()
+	}
+	if resolved, err := filepath.EvalSymlinks(parent); err != nil {
+		return fail()
+	} else if root, err := filepath.EvalSymlinks(input.Paths.RuntimeRoot); err != nil || resolved != filepath.Join(root, filepath.Dir(authFileRelative)) {
+		return fail()
+	}
+	if err := os.Symlink(source, target); err != nil {
+		if existing, readErr := os.Readlink(target); readErr != nil || existing != source {
+			return fail()
+		}
+	}
+	plan := input.Plan
+	plan.Environment = removeEnvironmentValue(plan.Environment, "DEFAULT_AUTH_REQUEST")
+	return runtimehost.RuntimePreparationResult{
+		Plan:               plan,
+		GrantedEnvironment: removeEnvironmentValue(input.GrantedEnvironment, sharedAuthEnvironment),
+		SecretValues:       authSecretValues(content),
+	}, nil
 }
