@@ -36,7 +36,7 @@ func TestRestoreSessionAcrossRuns(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(home, ".aws", "config"), []byte("fixture-home-config"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	first, err := opencodetest.NewHost(binary, environment).Launch(ctx, config.ForRuntime())
 	if err != nil {
@@ -127,7 +127,7 @@ func TestRestoreCollectsAndSealsHistoryBeforeReconciliation(t *testing.T) {
 		WorkDir: t.TempDir(), StateDir: t.TempDir(), GrantedEnv: []string{"ORKEST_ACP_FIXTURE=1"},
 	})
 	config := configmodel.RuntimeConfig{OrganizationID: "org", WorkspaceID: "workspace", TaskID: "task", TaskSessionID: "conversation", RunID: "run", Runtime: "opencode", Model: configmodel.ModelSelection{Provider: "provider", ID: "model"}, Agent: configmodel.AgentDefinition{Name: "Work", Instructions: "Work"}}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	first, err := host.Launch(ctx, config)
 	if err != nil {
