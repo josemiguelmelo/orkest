@@ -273,7 +273,10 @@ export function AgentsPage() {
                         description="Task assignments to this definition will be cleared. Tasks are preserved."
                         onConfirm={async () => {
                           await data(
-                            sdk.deleteAgent({ ...command, path: { ...path(scope), agentID: item.id } }),
+                            sdk.deleteAgent({
+                              ...command,
+                              path: { ...path(scope), agentID: item.id },
+                            }),
                           );
                           await refresh(scope);
                         }}
@@ -349,6 +352,13 @@ function AgentEditor({ item, onClose }: { item: Agent | null; onClose: () => voi
     },
   });
   const runtimeField = form.register('runtime');
+  const selectedExecutionProfile = profiles.data?.find(
+    (profile) => profile.id === form.watch('executionProfileId'),
+  );
+  const imageRuntimes =
+    selectedExecutionProfile?.imageSource === 'prebuilt'
+      ? selectedExecutionProfile.executionRuntimes
+      : undefined;
   return (
     <Dialog
       title={item ? 'Edit agent definition' : 'Create new agent'}
@@ -416,7 +426,11 @@ function AgentEditor({ item, onClose }: { item: Agent | null; onClose: () => voi
               >
                 <option value="">Configure runtime and model manually</option>
                 {runtimeProfiles.data?.map((profile) => (
-                  <option key={profile.id} value={profile.id}>
+                  <option
+                    key={profile.id}
+                    value={profile.id}
+                    disabled={imageRuntimes?.includes(profile.runtime) === false}
+                  >
                     {profile.name} ({runtimeName(profile.runtime)} · {profile.modelProvider}/
                     {profile.modelIdentifier})
                   </option>
@@ -433,27 +447,50 @@ function AgentEditor({ item, onClose }: { item: Agent | null; onClose: () => voi
                 onChange={(e) => {
                   form.setValue('executionProfileId', e.target.value, { shouldDirty: true });
                   const profile = profiles.data?.find((p) => p.id === e.target.value);
-                  if (profile) {
-                    form.setValue('runtime', profile.runtime, { shouldDirty: true });
-                    if (profile.runtime === 'claude-code')
+                  const currentRuntime = form.getValues('runtime');
+                  const runtime =
+                    profile?.imageSource === 'prebuilt'
+                      ? profile.executionRuntimes?.includes(currentRuntime)
+                        ? undefined
+                        : profile.executionRuntimes?.[0]
+                      : profile?.runtime;
+                  if (
+                    runtime &&
+                    runtime !== currentRuntime &&
+                    !form.getValues('runtimeProfileId')
+                  ) {
+                    form.setValue('runtime', runtime, { shouldDirty: true });
+                    form.setValue('configuration', {}, { shouldDirty: true });
+                    if (runtime === 'opencode')
+                      form.setValue('provider', '', { shouldDirty: true });
+                    if (runtime === 'claude-code')
                       form.setValue('provider', 'anthropic', { shouldDirty: true });
-                    if (profile.runtime === 'codex')
+                    if (runtime === 'codex')
                       form.setValue('provider', 'openai', { shouldDirty: true });
-                    if (profile.runtime === 'github-copilot' || profile.runtime === 'kiro') {
-                      form.setValue('provider', profile.runtime, { shouldDirty: true });
+                    if (runtime === 'github-copilot' || runtime === 'kiro') {
+                      form.setValue('provider', runtime, { shouldDirty: true });
                       setCustomModel(true);
                     } else {
                       setCustomModel(false);
                     }
-                    if (profile.runtime !== 'opencode')
-                      form.setValue('model', '', { shouldDirty: true });
+                    form.setValue('model', '', { shouldDirty: true });
                   }
                 }}
               >
                 <option value="">Default environment</option>
                 {profiles.data?.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name} ({p.runtime}, {p.status})
+                  <option
+                    key={p.id}
+                    value={p.id}
+                    disabled={
+                      (p.imageSource === 'prebuilt' && !p.executionRuntimes?.length) ||
+                      (!!form.watch('runtimeProfileId') &&
+                        !(p.executionRuntimes?.length
+                          ? p.executionRuntimes.includes(form.watch('runtime'))
+                          : p.runtime === form.watch('runtime')))
+                    }
+                  >
+                    {p.name} ({p.executionRuntimes?.join(', ') || p.runtime || p.status})
                   </option>
                 ))}
               </select>
@@ -486,11 +523,27 @@ function AgentEditor({ item, onClose }: { item: Agent | null; onClose: () => voi
                   }
                 }}
               >
-                <option value="opencode">OpenCode</option>
-                <option value="claude-code">Claude Code</option>
-                <option value="codex">Codex</option>
-                <option value="github-copilot">GitHub Copilot</option>
-                <option value="kiro">Kiro</option>
+                <option value="opencode" disabled={imageRuntimes?.includes('opencode') === false}>
+                  OpenCode
+                </option>
+                <option
+                  value="claude-code"
+                  disabled={imageRuntimes?.includes('claude-code') === false}
+                >
+                  Claude Code
+                </option>
+                <option value="codex" disabled={imageRuntimes?.includes('codex') === false}>
+                  Codex
+                </option>
+                <option
+                  value="github-copilot"
+                  disabled={imageRuntimes?.includes('github-copilot') === false}
+                >
+                  GitHub Copilot
+                </option>
+                <option value="kiro" disabled={imageRuntimes?.includes('kiro') === false}>
+                  Kiro
+                </option>
               </select>
             </Field>
             {customModel ||

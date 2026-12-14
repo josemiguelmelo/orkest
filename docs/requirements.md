@@ -425,9 +425,11 @@ Retention, recovery-time, host-loss, and availability targets remain open.
 
 Confirmed:
 
-- Multiple workspace profiles pair supported runtimes with shared or separate toolchain images.
-- Create/update queues asynchronous composition and registry publishing; explicit
-  profile revisions are unnecessary.
+- Workspace execution profiles default to a published prebuilt execution image.
+  Orkest detects the supported runtimes available in that image. For toolchain
+  composition, the user selects the runtime.
+- Create/update queues asynchronous validation for a prebuilt image or composition
+  and registry publishing for a toolchain image. Explicit profile revisions are unnecessary.
 - Ready images never interrupt active work/approval waits. The next user-started
   run may restore the session with the new image.
 - Build attempts and run image identities retain provenance.

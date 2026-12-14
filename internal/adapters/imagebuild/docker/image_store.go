@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 	"os/user"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -126,7 +127,10 @@ func (w *limitedOutput) Write(p []byte) (int, error) {
 type inspectedImage struct {
 	ID          string
 	RepoDigests []string
-	Config      struct{ Labels map[string]string }
+	Config      struct {
+		Labels     map[string]string
+		Entrypoint []string
+	}
 }
 
 func (b *ImageStore) inspect(ctx context.Context, image string) (inspectedImage, error) {
@@ -173,13 +177,21 @@ func (b *ImageStore) artifact(ctx context.Context, build executionprofilemodel.B
 }
 
 func (b *ImageStore) validate(ctx context.Context, image string, build executionprofilemodel.Build) error {
+	_, err := b.runValidation(ctx, image, build, "test -x /usr/local/bin/agentctl && test -w /workspace && test -w /agentctl-state && "+runtimeProbe(build.Runtime, build.RuntimeVersion))
+	return err
+}
+
+func (b *ImageStore) runValidation(ctx context.Context, image string, build executionprofilemodel.Build, probe string) ([]byte, error) {
 	name := "orkest-validate-" + build.ID
-	args := []string{"run", "--name", name, "--rm", "--network", "none", "--memory", "512m", "--pids-limit", "128", "--cpus", "1", "--user", b.user, "--env", "HOME=/agentctl-state", "--env", "XDG_DATA_HOME=/agentctl-state/data", "--env", "XDG_CACHE_HOME=/agentctl-state/cache", "--tmpfs", "/workspace:mode=1777", "--tmpfs", "/agentctl-state:mode=1777", "--entrypoint", "/bin/sh", image, "-c", "test -x /usr/local/bin/agentctl && test -w /workspace && test -w /agentctl-state && " + runtimeProbe(build.Runtime, build.RuntimeVersion)}
-	_, err := b.command(ctx, args...)
+	if build.PrebuiltImage != "" && build.Owner != "" {
+		name += "-" + build.Owner
+	}
+	args := []string{"run", "--name", name, "--rm", "--no-healthcheck", "--network", "none", "--memory", "512m", "--pids-limit", "128", "--cpus", "1", "--user", b.user, "--env", "HOME=/agentctl-state", "--env", "XDG_DATA_HOME=/agentctl-state/data", "--env", "XDG_CACHE_HOME=/agentctl-state/cache", "--tmpfs", "/workspace:mode=1777", "--tmpfs", "/agentctl-state:mode=1777", "--entrypoint", "/bin/sh", image, "-c", probe}
+	output, err := b.command(ctx, args...)
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	_, _ = b.command(cleanupCtx, "rm", "--force", name)
-	return err
+	return output, err
 }
 
 func runtimeProbe(runtime coreruntime.Runtime, version string) string {
@@ -212,43 +224,88 @@ func (b *ImageStore) Verify(ctx context.Context, build executionprofilemodel.Bui
 	return image, nil
 }
 
-func (b *ImageStore) ResolveInputs(ctx context.Context, build executionprofilemodel.Build) (executionprofilemodel.Build, error) {
-	resolve := func(ref string) (string, error) {
-		dockerRef := b.registry.ForDocker(ref)
-		_, pullErr := b.command(ctx, "pull", dockerRef)
-		image, err := b.inspect(ctx, dockerRef)
-		if err != nil {
-			return "", err
-		}
-		if pullErr != nil {
-			return "", pullErr
-		}
-		requested, err := reference.ParseNormalizedNamed(dockerRef)
-		if err != nil {
-			return "", errors.New("invalid source image reference")
-		}
-		for _, repoDigest := range image.RepoDigests {
-			actual, parseErr := reference.ParseNormalizedNamed(repoDigest)
-			if parseErr != nil || reference.TrimNamed(actual).String() != reference.TrimNamed(requested).String() {
-				continue
-			}
-			if _, ok := actual.(reference.Digested); ok {
-				return repoDigest, nil
-			}
-		}
-		if len(image.RepoDigests) == 0 {
-			return "", errors.New("image build inputs must be published to a registry")
-		}
-		return "", errors.New("source image has no digest for the requested registry repository")
+func (b *ImageStore) resolvePublished(ctx context.Context, ref string) (string, error) {
+	dockerRef := b.registry.ForDocker(ref)
+	_, pullErr := b.command(ctx, "pull", dockerRef)
+	if pullErr != nil {
+		return "", pullErr
 	}
+	image, err := b.inspect(ctx, dockerRef)
+	if err != nil {
+		return "", err
+	}
+	requested, err := reference.ParseNormalizedNamed(dockerRef)
+	if err != nil {
+		return "", errors.New("invalid source image reference")
+	}
+	requestedDigest, _ := requested.(reference.Digested)
+	for _, repoDigest := range image.RepoDigests {
+		actual, parseErr := reference.ParseNormalizedNamed(repoDigest)
+		if parseErr != nil || reference.TrimNamed(actual).String() != reference.TrimNamed(requested).String() {
+			continue
+		}
+		if digest, ok := actual.(reference.Digested); ok && (requestedDigest == nil || digest.Digest() == requestedDigest.Digest()) {
+			return repoDigest, nil
+		}
+	}
+	if len(image.RepoDigests) == 0 {
+		return "", errors.New("image build inputs must be published to a registry")
+	}
+	return "", errors.New("source image has no digest for the requested registry repository")
+}
+
+func (b *ImageStore) ResolveInputs(ctx context.Context, build executionprofilemodel.Build) (executionprofilemodel.Build, error) {
 	var err error
-	build.ResolvedToolchain, err = resolve(build.ToolchainImage)
+	build.ResolvedToolchain, err = b.resolvePublished(ctx, build.ToolchainImage)
 	if err != nil {
 		return build, executionprofile.Failure("resolve_toolchain_image", commandReason(err, "Could not pull or resolve the toolchain image; check its registry reference and Docker registry access."), err)
 	}
-	build.ResolvedBase, err = resolve(build.BaseImage)
+	build.ResolvedBase, err = b.resolvePublished(ctx, build.BaseImage)
 	if err != nil {
 		return build, executionprofile.Failure("resolve_base_image", commandReason(err, "Could not pull or resolve the runtime base image; check its registry reference and Docker registry access."), err)
 	}
 	return build, err
+}
+
+func (b *ImageStore) ResolvePrebuilt(ctx context.Context, build executionprofilemodel.Build) (string, error) {
+	image, err := b.resolvePublished(ctx, build.PrebuiltImage)
+	if err != nil {
+		return "", executionprofile.Failure("resolve_prebuilt_image", commandReason(err, "Could not pull or resolve the prebuilt image; check its registry reference and Docker registry access."), err)
+	}
+	return image, nil
+}
+
+func (b *ImageStore) ValidatePrebuilt(ctx context.Context, build executionprofilemodel.Build) ([]string, error) {
+	ref := build.ResolvedPrebuilt
+	if _, err := b.command(ctx, "pull", b.registry.ForDocker(ref)); err != nil {
+		return nil, executionprofile.Failure("pull_prebuilt_digest", commandReason(err, "Could not pull the pinned prebuilt image."), err)
+	}
+	image, err := b.inspect(ctx, ref)
+	if err != nil {
+		return nil, executionprofile.Failure("inspect_prebuilt_image", "Could not inspect the pinned prebuilt image.", err)
+	}
+	if len(image.Config.Entrypoint) != 1 || image.Config.Entrypoint[0] != "/usr/local/bin/agentctl" {
+		return nil, executionprofile.Failure("prebuilt_entrypoint", "The image must use /usr/local/bin/agentctl as its entrypoint.", errors.New("incompatible agentctl entrypoint"))
+	}
+	var script strings.Builder
+	script.WriteString("/usr/local/bin/agentctl -help >/dev/null 2>&1 && test -w /workspace && test -w /agentctl-state || exit 1\n")
+	providers := coreruntime.Providers()
+	for _, provider := range providers {
+		fmt.Fprintf(&script, "if (%s) >/dev/null 2>&1; then echo '%s'; fi\n", runtimeProbe(provider.Runtime(), provider.Version()), provider.Runtime())
+	}
+	output, err := b.runValidation(ctx, ref, build, script.String())
+	if err != nil {
+		return nil, executionprofile.Failure("validate_prebuilt_image", "The prebuilt image failed the agentctl or writable path checks.", err)
+	}
+	detected := strings.Fields(string(output))
+	var runtimes []string
+	for _, provider := range providers {
+		if slices.Contains(detected, string(provider.Runtime())) {
+			runtimes = append(runtimes, string(provider.Runtime()))
+		}
+	}
+	if len(runtimes) == 0 {
+		return nil, executionprofile.Failure("detect_prebuilt_runtimes", "The prebuilt image contains no compatible pinned Orkest runtime.", errors.New("no compatible runtime detected"))
+	}
+	return runtimes, nil
 }

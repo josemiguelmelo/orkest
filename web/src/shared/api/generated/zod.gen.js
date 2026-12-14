@@ -361,6 +361,9 @@ export const zTaskRunEvent = z.object({
     sequence: z.int().gte(1),
     payload: z.record(z.string(), z.unknown())
 });
+/**
+ * Supply exactly one image reference matching the image source. Toolchain mode requires a runtime. Prebuilt mode derives compatible runtimes from the image.
+ */
 export const zExecutionProfileInput = z.object({
     name: z.string().min(1).max(200),
     description: z.string().max(2000),
@@ -370,16 +373,26 @@ export const zExecutionProfileInput = z.object({
         'codex',
         'github-copilot',
         'kiro'
-    ]),
-    toolchainImage: z.string().min(1),
+    ]).optional(),
+    imageSource: z.enum(['prebuilt', 'toolchain']).optional(),
+    prebuiltImage: z.string().min(1).optional(),
+    toolchainImage: z.string().min(1).optional(),
     generation: z.coerce.bigint().gte(BigInt(0)).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }).optional()
 });
 export const zExecutionProfile = zExecutionProfileInput.and(z.object({
     id: z.string(),
     workspaceId: z.string(),
+    imageSource: z.enum(['prebuilt', 'toolchain']),
     generation: z.coerce.bigint().min(BigInt('-9223372036854775808'), { error: 'Invalid value: Expected int64 to be >= -9223372036854775808' }).max(BigInt('9223372036854775807'), { error: 'Invalid value: Expected int64 to be <= 9223372036854775807' }),
     status: z.string(),
     executionImage: z.string(),
+    executionRuntimes: z.array(z.enum([
+        'opencode',
+        'claude-code',
+        'codex',
+        'github-copilot',
+        'kiro'
+    ])),
     buildError: z.string(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime()
@@ -395,8 +408,11 @@ export const zExecutionProfileBuild = z.object({
         'codex',
         'github-copilot',
         'kiro'
-    ]),
-    toolchainImage: z.string(),
+    ]).optional(),
+    imageSource: z.enum(['prebuilt', 'toolchain']),
+    prebuiltImage: z.string().optional(),
+    resolvedPrebuilt: z.string().optional(),
+    toolchainImage: z.string().optional(),
     baseImage: z.string(),
     runtimeVersion: z.string().optional(),
     resolvedToolchain: z.string().optional(),
@@ -404,6 +420,13 @@ export const zExecutionProfileBuild = z.object({
     destination: z.string(),
     status: z.string(),
     executionImage: z.string(),
+    executionRuntimes: z.array(z.enum([
+        'opencode',
+        'claude-code',
+        'codex',
+        'github-copilot',
+        'kiro'
+    ])),
     buildError: z.string(),
     createdAt: z.iso.datetime()
 });

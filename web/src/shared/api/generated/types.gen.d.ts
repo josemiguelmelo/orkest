@@ -389,19 +389,35 @@ export type TaskRunEvent = {
         [key: string]: unknown;
     };
 };
+/**
+ * Supply exactly one image reference matching the image source. Toolchain mode requires a runtime. Prebuilt mode derives compatible runtimes from the image.
+ */
 export type ExecutionProfileInput = {
     name: string;
     description: string;
-    runtime: 'opencode' | 'claude-code' | 'codex' | 'github-copilot' | 'kiro';
-    toolchainImage: string;
+    runtime?: 'opencode' | 'claude-code' | 'codex' | 'github-copilot' | 'kiro';
+    /**
+     * For older clients, inferred from the single image reference supplied when omitted.
+     */
+    imageSource?: 'prebuilt' | 'toolchain';
+    /**
+     * Published final agentctl image. Required for prebuilt mode.
+     */
+    prebuiltImage?: string;
+    /**
+     * Published image to compose with the runtime. Required for toolchain mode.
+     */
+    toolchainImage?: string;
     generation?: number;
 };
 export type ExecutionProfile = ExecutionProfileInput & {
     id: string;
     workspaceId: string;
+    imageSource: 'prebuilt' | 'toolchain';
     generation: number;
     status: string;
     executionImage: string;
+    executionRuntimes: Array<'opencode' | 'claude-code' | 'codex' | 'github-copilot' | 'kiro'>;
     buildError: string;
     createdAt: string;
     updatedAt: string;
@@ -411,8 +427,11 @@ export type ExecutionProfileBuild = {
     profileId: string;
     workspaceId: string;
     generation: number;
-    runtime: 'opencode' | 'claude-code' | 'codex' | 'github-copilot' | 'kiro';
-    toolchainImage: string;
+    runtime?: 'opencode' | 'claude-code' | 'codex' | 'github-copilot' | 'kiro';
+    imageSource: 'prebuilt' | 'toolchain';
+    prebuiltImage?: string;
+    resolvedPrebuilt?: string;
+    toolchainImage?: string;
     baseImage: string;
     runtimeVersion?: string;
     resolvedToolchain?: string;
@@ -420,6 +439,7 @@ export type ExecutionProfileBuild = {
     destination: string;
     status: string;
     executionImage: string;
+    executionRuntimes: Array<'opencode' | 'claude-code' | 'codex' | 'github-copilot' | 'kiro'>;
     buildError: string;
     createdAt: string;
 };
@@ -1380,7 +1400,7 @@ export type ListExecutionProfilesErrors = {
      */
     409: Error;
     /**
-     * Image registry not configured
+     * Image preparation unavailable for the selected source
      */
     503: Error;
 };
@@ -1423,7 +1443,7 @@ export type CreateExecutionProfileErrors = {
      */
     409: Error;
     /**
-     * Image registry not configured
+     * Image preparation unavailable for the selected source
      */
     503: Error;
 };
@@ -1467,7 +1487,7 @@ export type UpdateExecutionProfileErrors = {
      */
     409: Error;
     /**
-     * Image registry not configured
+     * Image preparation unavailable for the selected source
      */
     503: Error;
 };

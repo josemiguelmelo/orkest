@@ -1,33 +1,45 @@
 # Execution profiles
 
-- Workspace profiles pair runtime/toolchain images and may be shared by agents.
+- Workspace profiles specify execution images and the runtimes available in them and may be shared by agents.
 - Agent/runtime must match; model/provider remain on the agent.
 - Without a profile, agents use deployment-default runtime images.
 
 ## Prerequisites
 
-- Operator-enabled [image builds](../operations/image-builds.md) and registry access.
+- A Docker deployment with the Docker CLI and registry access for [image validation](../operations/image-builds.md). Toolchain composition also needs an image builder and output repository.
 - Published registry references; no local-only aliases.
-- Trusted builder: source images execute code. See [trust boundary](../operations/image-builds.md#cleanup-and-trust-boundary).
+- Images must come from trusted publishers. See the [trust boundary](../operations/image-builds.md#cleanup-and-trust-boundary).
 
 ## Use profiles
 
 | Action | Behavior |
 | --- | --- |
 | Create/update | Workspace Admins/inherited organization Owners/Admins; Execution profiles page |
-| Save | Background build, HTTP 202; generation conflicts → 409 |
-| Change runtime | Create a new profile |
-| Failed build | Sanitized history/error; save explicitly to retry; last ready image stays usable |
+| Save | Background validation or composition, HTTP 202. Generation conflicts return HTTP 409. |
+| Change runtime | For toolchain profiles, create a new profile. For prebuilt profiles, publish and validate an image with the runtimes you need. |
+| Failed preparation | Image history shows a sanitized error. Save to retry. The last ready image stays usable. |
 | Select | Members select same-workspace profiles; Viewers cannot mutate/build |
 | Start | Requires a ready image; new user-started run records latest ready digest |
 
-- Builds never start/interrupt tasks. Active containers/queued prompts retain their image.
+- Image preparation has no effect on task start or interruption. Active containers and queued prompts retain their image.
 - Later runs may adopt a new image after queue drain/container cleanup, subject to
   compatible session restore.
 - Changing an agent's profile affects new sessions; updating a profile affects later
   runs already bound to it.
 
-## Prepare a toolchain image
+## Use a prebuilt execution image
+
+1. Derive from a published Orkest agentctl image for a runtime you intend to use, pinned by digest.
+2. Install your project's tools and keep the `/usr/local/bin/agentctl` entrypoint and pinned versions of any supported runtimes you include. Preserve their executable permissions and the writable workspace and state paths.
+3. Publish the final image to a registry reachable by the Docker daemon. Select **Prebuilt execution image** in the profile and enter the published reference.
+4. Save the profile. Orkest resolves the reference to a digest and detects which supported runtimes are installed at their pinned versions. Once ready, the profile uses that digest for launches. To adopt a newer image under the same tag, save again.
+
+Orkest pulls the image for validation and launches it directly. The publisher manages
+builds and registry retention.
+
+## Build from a toolchain image
+
+Select **Build from a toolchain image** to have Orkest compose and publish the final image.
 
 1. Derive from supported `orkest/agentctl-base`, pinned by digest.
 2. Preserve compatible Node/npm, shell, certificates, and executable permissions.
@@ -80,8 +92,8 @@ Tools installed in the toolchain image are available on the standard runtime `PA
 they do not require inheriting the image's `PATH`. If the image includes a JDK and
 the project explicitly requires `JAVA_HOME`, add the ordinary workspace environment value
 `JAVA_HOME=/opt/java/openjdk`. Apply this to new sessions; existing sessions retain
-their compatible environment snapshot. Rebuild the execution profile after
-publishing the updated toolchain; existing containers do not update in place.
+their compatible environment snapshot. Save the execution profile after
+publishing the updated image; existing containers do not update in place.
 
 The image contains no AWS profiles, credentials, or login tokens unless you add them
 at runtime. In

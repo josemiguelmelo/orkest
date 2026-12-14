@@ -36,7 +36,7 @@ func (r *memoryRepo) Save(_ context.Context, p executionprofilemodel.Profile, b 
 	return p, nil
 }
 
-func (r *memoryRepo) Claim(_ context.Context, owner string) (executionprofilemodel.Build, bool, error) {
+func (r *memoryRepo) Claim(_ context.Context, owner string, _, _ bool) (executionprofilemodel.Build, bool, error) {
 	if r.claimed {
 		return executionprofilemodel.Build{}, false, nil
 	}
@@ -54,6 +54,7 @@ func (r *memoryRepo) Finish(_ context.Context, b executionprofilemodel.Build, st
 		return errors.New("lost identity")
 	}
 	r.finishes++
+	r.profile.ExecutionImage, r.profile.ExecutionRuntimes = image, b.ExecutionRuntimes
 	r.build.Status = status
 	r.build.ExecutionImage = image
 	r.build.BuildError = diagnostic
@@ -93,12 +94,12 @@ func TestProfileAuthorizationAndScope(t *testing.T) {
 	r := &memoryRepo{profile: executionprofilemodel.Profile{ID: "p", WorkspaceID: "w", Input: executionprofilemodel.Input{Runtime: coreruntime.OpenCode}}}
 	input := executionprofilemodel.Input{Name: "Java", Runtime: coreruntime.OpenCode, ToolchainImage: "example.com/team/java:21"}
 	for _, role := range []string{"viewer", "member"} {
-		s := NewExecutionProfileService(r, workspaceAccess{role}, "example.com/outputs", nil)
+		s := NewExecutionProfileService(r, workspaceAccess{role}, "example.com/outputs", nil, false)
 		if _, err := s.Save(ctx, "u", "o", "w", "", 0, input); !errors.Is(err, modelerrors.ErrForbidden) {
 			t.Fatalf("%s allowed build: %v", role, err)
 		}
 	}
-	s := NewExecutionProfileService(r, workspaceAccess{"admin"}, "example.com/outputs", nil)
+	s := NewExecutionProfileService(r, workspaceAccess{"admin"}, "example.com/outputs", nil, false)
 	if _, err := s.Resolve(ctx, "other", "p", coreruntime.OpenCode); !errors.Is(err, modelerrors.ErrNotFound) {
 		t.Fatal(err)
 	}
@@ -116,7 +117,7 @@ func TestProfileAuthorizationAndScope(t *testing.T) {
 func TestWorkerReconcilesExpiredAttemptWithoutRebuilding(t *testing.T) {
 	r := &memoryRepo{build: executionprofilemodel.Build{ID: "b", Status: "reconciling"}}
 	builder := &builderFake{}
-	w := NewExecutionProfileWorker(r, builder, slog.New(slog.NewTextHandler(io.Discard, nil)), 1)
+	w := NewExecutionProfileWorker(r, builder, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), 1)
 	if err := w.process(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +129,7 @@ func TestWorkerReconcilesExpiredAttemptWithoutRebuilding(t *testing.T) {
 func TestWorkerFailureIsSanitizedAndNotRetried(t *testing.T) {
 	r := &memoryRepo{build: executionprofilemodel.Build{ID: "b", Status: "building"}}
 	builder := &builderFake{fail: true}
-	w := NewExecutionProfileWorker(r, builder, slog.New(slog.NewTextHandler(io.Discard, nil)), 1)
+	w := NewExecutionProfileWorker(r, builder, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), 1)
 	if err := w.process(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +148,7 @@ type concurrentWorkerRepo struct {
 	finished int
 }
 
-func (r *concurrentWorkerRepo) Claim(_ context.Context, owner string) (executionprofilemodel.Build, bool, error) {
+func (r *concurrentWorkerRepo) Claim(_ context.Context, owner string, _, _ bool) (executionprofilemodel.Build, bool, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if len(r.builds) == 0 {
@@ -195,7 +196,7 @@ func (*concurrentBuilder) Reconcile(context.Context, executionprofilemodel.Build
 func TestWorkerRunsConfiguredBuildsConcurrently(t *testing.T) {
 	r := &concurrentWorkerRepo{builds: []executionprofilemodel.Build{{ID: "one"}, {ID: "two"}}}
 	builder := &concurrentBuilder{started: make(chan struct{}, 2), release: make(chan struct{})}
-	w := NewExecutionProfileWorker(r, builder, slog.New(slog.NewTextHandler(io.Discard, nil)), 2)
+	w := NewExecutionProfileWorker(r, builder, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), 2)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { w.Run(ctx); close(done) }()
@@ -228,5 +229,62 @@ func TestWorkerRunsConfiguredBuildsConcurrently(t *testing.T) {
 	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("worker pool did not stop after cancellation")
+	}
+}
+
+type validatorFake struct {
+	digest   string
+	resolves int
+	checked  string
+}
+
+func (v *validatorFake) ResolvePrebuilt(context.Context, executionprofilemodel.Build) (string, error) {
+	v.resolves++
+	return v.digest, nil
+}
+
+func (v *validatorFake) ValidatePrebuilt(_ context.Context, b executionprofilemodel.Build) ([]string, error) {
+	v.checked = b.ResolvedPrebuilt
+	return []string{"opencode", "codex"}, nil
+}
+
+func TestPrebuiltProfilePreparationWithoutBuilder(t *testing.T) {
+	ctx := context.Background()
+	r := &memoryRepo{}
+	s := NewExecutionProfileService(r, workspaceAccess{"admin"}, "", nil, true)
+	input := executionprofilemodel.Input{Name: "Prebuilt", PrebuiltImage: "example.com/agentctl:latest"}
+	p, err := s.Save(ctx, "u", "o", "w", "", 0, input)
+	if err != nil || p.ImageSource != "prebuilt" || r.build.BaseImage != "" || r.build.Destination != "" {
+		t.Fatalf("prebuilt save: %+v, %v", r.build, err)
+	}
+	input.ToolchainImage = "example.com/tools:latest"
+	if _, err := s.Save(ctx, "u", "o", "w", "", 0, input); !errors.Is(err, modelerrors.ErrInvalid) {
+		t.Fatalf("accepted both image inputs: %v", err)
+	}
+
+	v := &validatorFake{digest: "example.com/agentctl@sha256:original"}
+	w := NewExecutionProfileWorker(r, nil, v, slog.New(slog.NewTextHandler(io.Discard, nil)), 1)
+	if err := w.process(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if v.resolves != 1 || v.checked != v.digest || r.build.ExecutionImage != v.digest || r.build.Status != "ready" {
+		t.Fatalf("validation did not promote the pinned digest: %+v, %+v", v, r.build)
+	}
+	for _, runtime := range []coreruntime.Runtime{coreruntime.OpenCode, coreruntime.Codex} {
+		if digest, err := s.Resolve(ctx, "w", p.ID, runtime); err != nil || digest != v.digest {
+			t.Fatalf("detected runtime %s resolved to %q: %v", runtime, digest, err)
+		}
+	}
+	if _, err := s.Resolve(ctx, "w", p.ID, coreruntime.Kiro); !errors.Is(err, modelerrors.ErrConflict) {
+		t.Fatalf("undetected runtime resolved: %v", err)
+	}
+	r.build.ResolvedPrebuilt = r.build.ExecutionImage
+	r.build.Status, r.claimed = "reconciling", false
+	v.digest = "example.com/agentctl@sha256:replacement"
+	if err := w.process(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if v.resolves != 1 || v.checked != r.build.ResolvedPrebuilt || r.build.ExecutionImage != r.build.ResolvedPrebuilt {
+		t.Fatalf("recovery used a moved tag: %+v, %+v", v, r.build)
 	}
 }

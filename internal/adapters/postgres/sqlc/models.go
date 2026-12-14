@@ -120,18 +120,20 @@ type DirectAgentConversation struct {
 }
 
 type ExecutionProfile struct {
-	ID             string             `json:"id"`
-	WorkspaceID    string             `json:"workspace_id"`
-	Name           string             `json:"name"`
-	Description    string             `json:"description"`
-	Runtime        string             `json:"runtime"`
-	ToolchainImage string             `json:"toolchain_image"`
-	Generation     int64              `json:"generation"`
-	Status         string             `json:"status"`
-	ExecutionImage string             `json:"execution_image"`
-	BuildError     string             `json:"build_error"`
-	CreatedAt      pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	ID                string             `json:"id"`
+	WorkspaceID       string             `json:"workspace_id"`
+	Name              string             `json:"name"`
+	Description       string             `json:"description"`
+	Runtime           string             `json:"runtime"`
+	ToolchainImage    string             `json:"toolchain_image"`
+	Generation        int64              `json:"generation"`
+	Status            string             `json:"status"`
+	ExecutionImage    string             `json:"execution_image"`
+	BuildError        string             `json:"build_error"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	PrebuiltImage     string             `json:"prebuilt_image"`
+	ExecutionRuntimes []string           `json:"execution_runtimes"`
 }
 
 type ExecutionProfileBuild struct {
@@ -152,6 +154,9 @@ type ExecutionProfileBuild struct {
 	Owner             string             `json:"owner"`
 	LeaseUntil        pgtype.Timestamptz `json:"lease_until"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	PrebuiltImage     string             `json:"prebuilt_image"`
+	ResolvedPrebuilt  string             `json:"resolved_prebuilt"`
+	ExecutionRuntimes []string           `json:"execution_runtimes"`
 }
 
 type LocalCredential struct {

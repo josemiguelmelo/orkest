@@ -18,7 +18,7 @@ tags:
   - name: WorkspaceEnvironment
     description: Workspace-scoped environment variables and secrets.
   - name: ExecutionProfiles
-    description: Workspace execution toolchains and asynchronous image builds.
+    description: Workspace execution images and asynchronous image preparation.
   - name: AgentRuntimeProfiles
     description: Workspace presets for runtime and model selection.
   - name: Agents
@@ -291,7 +291,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
-        "503": {description: Image registry not configured, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "503": {description: Image preparation unavailable for the selected source, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
     post:
       tags: [ExecutionProfiles]
       operationId: createExecutionProfile
@@ -308,7 +308,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
-        "503": {description: Image registry not configured, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "503": {description: Image preparation unavailable for the selected source, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
   /api/organizations/{orgID}/workspaces/{workspaceID}/execution-profiles/{profileID}:
     parameters:
       - {name: orgID, in: path, required: true, schema: {type: string}}
@@ -330,7 +330,7 @@ paths:
         "403": {$ref: "#/components/responses/Forbidden"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
-        "503": {description: Image registry not configured, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
+        "503": {description: Image preparation unavailable for the selected source, content: {application/json: {schema: {$ref: "#/components/schemas/Error"}}}}
   /api/organizations/{orgID}/workspaces/{workspaceID}/execution-profiles/{profileID}/builds:
     parameters:
       - {name: orgID, in: path, required: true, schema: {type: string}}
@@ -2937,36 +2937,49 @@ components:
         payload: {type: object, additionalProperties: true}
     ExecutionProfileInput:
       type: object
-      required: [name, description, runtime, toolchainImage]
+      required: [name, description]
+      description: Supply exactly one image reference matching the image source. Toolchain mode requires a runtime. Prebuilt mode derives compatible runtimes from the image.
       properties:
         name: {type: string, minLength: 1, maxLength: 200}
         description: {type: string, maxLength: 2000}
         runtime: {type: string, enum: [opencode, claude-code, codex, github-copilot, kiro]}
-        toolchainImage: {type: string, minLength: 1}
+        imageSource:
+          type: string
+          enum: [prebuilt, toolchain]
+          description: For older clients, inferred from the single image reference supplied when omitted.
+        prebuiltImage: {type: string, minLength: 1, description: Published final agentctl image. Required for prebuilt mode.}
+        toolchainImage: {type: string, minLength: 1, description: Published image to compose with the runtime. Required for toolchain mode.}
         generation: {type: integer, format: int64, minimum: 0}
     ExecutionProfile:
       allOf:
         - {$ref: "#/components/schemas/ExecutionProfileInput"}
         - type: object
-          required: [id, workspaceId, generation, status, executionImage, buildError, createdAt, updatedAt]
+          required: [id, workspaceId, imageSource, generation, status, executionImage, executionRuntimes, buildError, createdAt, updatedAt]
           properties:
             id: {type: string}
             workspaceId: {type: string}
+            imageSource: {type: string, enum: [prebuilt, toolchain]}
             generation: {type: integer, format: int64}
             status: {type: string}
             executionImage: {type: string}
+            executionRuntimes:
+              type: array
+              items: {type: string, enum: [opencode, claude-code, codex, github-copilot, kiro]}
             buildError: {type: string}
             createdAt: {type: string, format: date-time}
             updatedAt: {type: string, format: date-time}
     ExecutionProfileBuild:
       type: object
-      required: [id, profileId, workspaceId, generation, runtime, toolchainImage, baseImage, destination, status, executionImage, buildError, createdAt]
+      required: [id, profileId, workspaceId, generation, imageSource, baseImage, destination, status, executionImage, executionRuntimes, buildError, createdAt]
       properties:
         id: {type: string}
         profileId: {type: string}
         workspaceId: {type: string}
         generation: {type: integer, format: int64}
         runtime: {type: string, enum: [opencode, claude-code, codex, github-copilot, kiro]}
+        imageSource: {type: string, enum: [prebuilt, toolchain]}
+        prebuiltImage: {type: string}
+        resolvedPrebuilt: {type: string}
         toolchainImage: {type: string}
         baseImage: {type: string}
         runtimeVersion: {type: string}
@@ -2975,6 +2988,9 @@ components:
         destination: {type: string}
         status: {type: string}
         executionImage: {type: string}
+        executionRuntimes:
+          type: array
+          items: {type: string, enum: [opencode, claude-code, codex, github-copilot, kiro]}
         buildError: {type: string}
         createdAt: {type: string, format: date-time}
     Agent:

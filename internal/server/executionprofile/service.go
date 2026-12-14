@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/distribution/reference"
@@ -15,15 +16,18 @@ import (
 
 var ErrNotConfigured = errors.New("execution image registry is not configured")
 
+var ErrPrebuiltExecutorUnsupported = errors.New("prebuilt execution images require the Docker executor")
+
 type ExecutionProfileService struct {
-	profileRepository ExecutionProfileRepository
-	access            WorkspaceAccess
-	imageRepository   string
-	images            map[coreruntime.Runtime]string
+	supportsPrebuiltImages bool
+	profileRepository      ExecutionProfileRepository
+	access                 WorkspaceAccess
+	imageRepository        string
+	images                 map[coreruntime.Runtime]string
 }
 
-func NewExecutionProfileService(profileRepository ExecutionProfileRepository, access WorkspaceAccess, imageRepository string, images map[coreruntime.Runtime]string) *ExecutionProfileService {
-	return &ExecutionProfileService{profileRepository: profileRepository, access: access, imageRepository: imageRepository, images: images}
+func NewExecutionProfileService(profileRepository ExecutionProfileRepository, access WorkspaceAccess, imageRepository string, images map[coreruntime.Runtime]string, supportsPrebuiltImages bool) *ExecutionProfileService {
+	return &ExecutionProfileService{profileRepository: profileRepository, access: access, imageRepository: imageRepository, images: images, supportsPrebuiltImages: supportsPrebuiltImages}
 }
 
 func (s *ExecutionProfileService) List(ctx context.Context, user, org, ws string) ([]executionprofilemodel.Profile, error) {
@@ -54,18 +58,38 @@ func (s *ExecutionProfileService) Save(ctx context.Context, user, org, ws, id st
 	}
 	input.Name = strings.TrimSpace(input.Name)
 	input.ToolchainImage = strings.TrimSpace(input.ToolchainImage)
-	if input.Name == "" || len(input.Name) > 200 || len(input.Description) > 2000 || !input.Runtime.Available() {
+	input.PrebuiltImage = strings.TrimSpace(input.PrebuiltImage)
+	if input.Name == "" || len(input.Name) > 200 || len(input.Description) > 2000 {
 		return executionprofilemodel.Profile{}, modelerrors.ErrInvalid
 	}
-	if _, err = reference.ParseNormalizedNamed(input.ToolchainImage); err != nil {
+	image := input.PrebuiltImage
+	source := executionprofilemodel.ImageSourcePrebuilt
+	switch {
+	case input.PrebuiltImage != "" && input.ToolchainImage != "":
+		return executionprofilemodel.Profile{}, modelerrors.ErrInvalid
+	case input.ToolchainImage != "":
+		image, source = input.ToolchainImage, executionprofilemodel.ImageSourceToolchain
+	}
+	if input.ImageSource != "" && input.ImageSource != source {
 		return executionprofilemodel.Profile{}, modelerrors.ErrInvalid
 	}
-	if s.imageRepository == "" {
-		return executionprofilemodel.Profile{}, ErrNotConfigured
+	if _, err = reference.ParseNormalizedNamed(image); err != nil {
+		return executionprofilemodel.Profile{}, modelerrors.ErrInvalid
 	}
-	target, parseErr := reference.ParseNormalizedNamed(s.imageRepository)
-	if parseErr != nil || !reference.IsNameOnly(target) {
-		return executionprofilemodel.Profile{}, ErrNotConfigured
+	input.ImageSource = source
+	if source == executionprofilemodel.ImageSourcePrebuilt {
+		input.Runtime = ""
+		if !s.supportsPrebuiltImages {
+			return executionprofilemodel.Profile{}, ErrPrebuiltExecutorUnsupported
+		}
+	} else {
+		if !input.Runtime.Available() {
+			return executionprofilemodel.Profile{}, modelerrors.ErrInvalid
+		}
+		target, parseErr := reference.ParseNormalizedNamed(s.imageRepository)
+		if parseErr != nil || !reference.IsNameOnly(target) {
+			return executionprofilemodel.Profile{}, ErrNotConfigured
+		}
 	}
 
 	create := id == ""
@@ -79,22 +103,29 @@ func (s *ExecutionProfileService) Save(ctx context.Context, user, org, ws, id st
 		if getErr != nil {
 			return executionprofilemodel.Profile{}, getErr
 		}
-		if previous.Runtime != input.Runtime {
+		if previous.PrebuiltImage == "" && input.PrebuiltImage == "" && previous.Runtime != input.Runtime {
 			return executionprofilemodel.Profile{}, fmt.Errorf("%w: create another profile to change runtime", modelerrors.ErrInvalid)
 		}
-	}
-	base := s.images[input.Runtime]
-	if base == "" {
-		provider, _ := coreruntime.ProviderFor(input.Runtime)
-		base = provider.DefaultImage()
 	}
 	buildID, err := ids.NewUUID()
 	if err != nil {
 		return executionprofilemodel.Profile{}, err
 	}
 	p := executionprofilemodel.Profile{ID: id, WorkspaceID: ws, Input: input, Generation: generation}
-	provider, _ := coreruntime.ProviderFor(input.Runtime)
-	b := executionprofilemodel.Build{RuntimeVersion: provider.Version(), ID: buildID, ProfileID: id, WorkspaceID: ws, Runtime: input.Runtime, ToolchainImage: input.ToolchainImage, BaseImage: base, Destination: s.imageRepository + ":build-" + buildID}
+	b := executionprofilemodel.Build{
+		ID: buildID, ProfileID: id, WorkspaceID: ws, Runtime: input.Runtime,
+		ImageSource:    source,
+		ToolchainImage: input.ToolchainImage, PrebuiltImage: input.PrebuiltImage,
+	}
+	if source == executionprofilemodel.ImageSourceToolchain {
+		provider, _ := coreruntime.ProviderFor(input.Runtime)
+		b.RuntimeVersion = provider.Version()
+		b.BaseImage = s.images[input.Runtime]
+		if b.BaseImage == "" {
+			b.BaseImage = provider.DefaultImage()
+		}
+		b.Destination = s.imageRepository + ":build-" + buildID
+	}
 	return s.profileRepository.Save(ctx, p, b, create)
 }
 
@@ -104,7 +135,7 @@ func (s *ExecutionProfileService) Resolve(ctx context.Context, ws, id string, ru
 	if err != nil {
 		return "", err
 	}
-	if p.Runtime != runtime || p.ExecutionImage == "" {
+	if p.ExecutionImage == "" || !slices.Contains(p.ExecutionRuntimes, string(runtime)) {
 		return "", fmt.Errorf("%w: profile image is not ready or runtime is incompatible", modelerrors.ErrConflict)
 	}
 	return p.ExecutionImage, nil
@@ -115,7 +146,10 @@ func (s *ExecutionProfileService) ValidateProfile(ctx context.Context, ws, id st
 	if err != nil {
 		return err
 	}
-	if p.Runtime != runtime {
+	if p.ExecutionImage == "" && p.PrebuiltImage == "" && p.Runtime == runtime {
+		return nil
+	}
+	if !slices.Contains(p.ExecutionRuntimes, string(runtime)) {
 		return modelerrors.ErrInvalid
 	}
 	return nil
