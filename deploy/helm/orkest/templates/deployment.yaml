@@ -1,0 +1,184 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "orkest.fullname" . }}
+  labels:
+    {{- include "orkest.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "orkest.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "orkest.selectorLabels" . | nindent 8 }}
+    spec:
+      serviceAccountName: {{ include "orkest.fullname" . }}
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: orkest
+          image: "ghcr.io/josemiguelmelo/orkest:{{ .Values.imageTag }}"
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: HTTP_ADDR
+              value: 0.0.0.0:8080
+            - name: ORKEST_WEB_DIR
+              value: /opt/orkest/web
+            - name: ORKEST_EXECUTOR
+              value: kubernetes
+            - name: ORKEST_DATA_DIR
+              value: /var/lib/orkest
+            - name: ORKEST_KUBERNETES_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: ORKEST_KUBERNETES_INSTALLATION_ID
+              value: {{ include "orkest.fullname" . | quote }}
+            {{- with .Values.executionImagePullSecrets }}
+            - name: ORKEST_KUBERNETES_IMAGE_PULL_SECRETS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- if .Values.executionImageRegistrySecret }}
+            - name: DOCKER_CONFIG
+              value: /var/run/orkest/registry
+            {{- end }}
+            - name: ORKEST_KUBERNETES_DATA_PVC
+              value: {{ include "orkest.dataClaimName" . | quote }}
+            - name: ORKEST_KUBERNETES_DATA_SUBPATH
+              value: agent-executions
+            - name: ORKEST_KUBERNETES_SERVICE_ACCOUNT
+              value: {{ include "orkest.workerServiceAccountName" . | quote }}
+            - name: ORKEST_KUBERNETES_UID
+              value: "1000"
+            - name: ORKEST_KUBERNETES_GID
+              value: "1000"
+            - name: ORKEST_KUBERNETES_CPU_REQUEST
+              value: 250m
+            - name: ORKEST_KUBERNETES_MEMORY_REQUEST
+              value: 512Mi
+            - name: ORKEST_KUBERNETES_CPU_LIMIT
+              value: "2"
+            - name: ORKEST_KUBERNETES_MEMORY_LIMIT
+              value: 4Gi
+            - name: ORKEST_KUBERNETES_PLATFORM_SERVICE_NAME
+              value: {{ include "orkest.fullname" . | quote }}
+            - name: ORKEST_KUBERNETES_PLATFORM_SERVICE_PORT
+              value: "8080"
+            - name: ORKEST_AGENT_PROVIDER_ENV
+              value: {{ join "," .Values.providerEnv | quote }}
+            - name: AGENTCTL_OPENCODE_IMAGE
+              value: "ghcr.io/josemiguelmelo/agentctl-opencode:{{ .Values.imageTag }}"
+            - name: AGENTCTL_CLAUDE_CODE_IMAGE
+              value: "ghcr.io/josemiguelmelo/agentctl-claude-code:{{ .Values.imageTag }}"
+            - name: AGENTCTL_CODEX_IMAGE
+              value: "ghcr.io/josemiguelmelo/agentctl-codex:{{ .Values.imageTag }}"
+            - name: AGENTCTL_GITHUB_COPILOT_IMAGE
+              value: "ghcr.io/josemiguelmelo/agentctl-github-copilot:{{ .Values.imageTag }}"
+            - name: AGENTCTL_KIRO_IMAGE
+              value: "ghcr.io/josemiguelmelo/agentctl-kiro:{{ .Values.imageTag }}"
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName | quote }}
+                  key: DATABASE_URL
+            - name: OIDC_ISSUER_URL
+              value: {{ .Values.oidc.issuerURL | quote }}
+            {{- with .Values.oidc.internalIssuerURL }}
+            - name: OIDC_INTERNAL_ISSUER_URL
+              value: {{ . | quote }}
+            {{- end }}
+            - name: OIDC_CLIENT_ID
+              value: orkest-web
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName | quote }}
+                  key: OIDC_CLIENT_SECRET
+            - name: OIDC_REDIRECT_URL
+              value: "https://{{ .Values.ingress.host }}/auth/callback"
+            - name: ORKEST_COOKIE_SECURE
+              value: "true"
+            - name: ORKEST_INTEGRATION_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName | quote }}
+                  key: ORKEST_INTEGRATION_ENCRYPTION_KEY
+            - name: ORKEST_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretName | quote }}
+                  key: ORKEST_BOOTSTRAP_ADMIN_PASSWORD
+            {{- if .Values.codexAuthEnabled }}
+            - name: ORKEST_KUBERNETES_CODEX_AUTH_SECRET
+              value: {{ .Values.secretName | quote }}
+            - name: ORKEST_KUBERNETES_CODEX_AUTH_SECRET_KEY
+              value: CODEX_AUTH_JSON
+            {{- end }}
+            {{- range .Values.providerEnv }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.secretName | quote }}
+                  key: {{ . | quote }}
+            {{- end }}
+          volumeMounts:
+            - name: orkest-data
+              mountPath: /var/lib/orkest
+            {{- if .Values.executionImageRegistrySecret }}
+            - name: execution-image-registry
+              mountPath: /var/run/orkest/registry
+              readOnly: true
+            {{- end }}
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+      volumes:
+        - name: orkest-data
+          persistentVolumeClaim:
+            claimName: {{ include "orkest.dataClaimName" . }}
+        {{- with .Values.executionImageRegistrySecret }}
+        - name: execution-image-registry
+          secret:
+            secretName: {{ . | quote }}
+            items:
+              - key: .dockerconfigjson
+                path: config.json
+        {{- end }}

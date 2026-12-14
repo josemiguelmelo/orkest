@@ -1,0 +1,12 @@
+{{- if not .Values.secretName -}}
+{{- fail "secretName must name a Secret containing DATABASE_URL, OIDC_CLIENT_SECRET, ORKEST_INTEGRATION_ENCRYPTION_KEY, and ORKEST_BOOTSTRAP_ADMIN_PASSWORD" -}}
+{{- end -}}
+{{- if not .Values.oidc.issuerURL -}}
+{{- fail "oidc.issuerURL is required" -}}
+{{- end -}}
+{{- if not .Values.ingress.host -}}
+{{- fail "ingress.host is required; the OIDC callback is derived as https://<host>/auth/callback" -}}
+{{- end -}}
+{{- if not .Values.ingress.tlsSecretName -}}
+{{- fail "ingress.tlsSecretName is required for HTTPS and secure OIDC cookies" -}}
+{{- end -}}

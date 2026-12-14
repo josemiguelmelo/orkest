@@ -2,7 +2,9 @@
 
 `ORKEST_EXECUTOR=kubernetes` launches one directly managed Pod and one internal
 ClusterIP Service per run. Docker remains the default; Local remains available
-for trusted single-user development. No Helm chart is included.
+for trusted single-user development. A Helm chart is available at
+[`deploy/helm/orkest`](../../../deploy/helm/orkest); see the [Helm deployment
+guide](../../operations/helm.md) for ArgoCD configuration and values.
 
 ## Requirements
 
@@ -28,9 +30,9 @@ for trusted single-user development. No Helm chart is included.
   automount and have no Kubernetes API permissions. Keep worker Services out of
   ingress and public load balancers; allow platform-to-worker TCP 8081 and
   worker-to-platform MCP traffic in cluster network policy.
-- Start from the [namespace RBAC example](kubernetes-rbac.yaml), replacing the
-  namespace and platform service account names with deployment values. The
-  worker account is separate and has no RoleBinding.
+- The [Helm chart](../../../deploy/helm/orkest) creates the namespaced platform
+  Role/RoleBinding and a separate worker service account with token automount
+  disabled. For manual deployments, start from the [namespace RBAC example](kubernetes-rbac.yaml).
 - Configure runtime images with the existing `AGENTCTL_*_IMAGE` variables. The
   platform's image pull credentials must be available to the namespace. Runtime
   image overrides and execution-image digests are selected per run.
@@ -99,5 +101,6 @@ implement task-editor workloads; editor starts remain unavailable because the
 required protected sharing, private gateway routing, denied egress and confirmed
 termination guarantees are not provided by this agent-only integration.
 
-The platform service account must be provisioned by the operator. This executor
-does not create RBAC, namespaces, PVCs, network policies, or Helm resources.
+The executor does not create namespaces, PVCs, network policies, or Helm
+resources. The Helm chart can create the namespaced RBAC and PVC; network policies
+and a compatible RWX storage class remain operator responsibilities.
