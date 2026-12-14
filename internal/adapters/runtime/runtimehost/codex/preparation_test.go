@@ -100,3 +100,36 @@ func TestAuthSecretValuesCollectSensitiveFields(t *testing.T) {
 		t.Fatalf("Codex auth secrets = %v, want %v", got, want)
 	}
 }
+
+func TestSharedLoginUsesOneFileWithPrivateHomes(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "auth.json")
+	initial := []byte(`{"auth_mode":"chatgpt","tokens":{"access_token":"initial"}}`)
+	if err := os.WriteFile(source, initial, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	paths := make([]string, 0, 2)
+	for range 2 {
+		root := t.TempDir()
+		result, err := (Preparation{}).Prepare(context.Background(), runtimehost.RuntimePreparationInput{
+			Paths:              agentruntime.ProvisioningPaths{RuntimeRoot: root},
+			Plan:               agentruntime.ProvisioningPlan{Environment: []string{`DEFAULT_AUTH_REQUEST={"methodId":"api-key"}`, "NO_BROWSER=1"}},
+			GrantedEnvironment: []string{sharedAuthEnvironment + "=" + source},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Plan.Files) != 0 || len(result.GrantedEnvironment) != 0 ||
+			!reflect.DeepEqual(result.Plan.Environment, []string{"NO_BROWSER=1"}) {
+			t.Fatal("shared login copied the file, leaked the path, or enabled automatic sign-in")
+		}
+		paths = append(paths, filepath.Join(root, authFileRelative))
+	}
+	rotated := []byte(`{"auth_mode":"chatgpt","tokens":{"access_token":"updated"}}`)
+	if err := os.WriteFile(paths[0], rotated, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	content, err := os.ReadFile(paths[1])
+	if err != nil || !reflect.DeepEqual(content, rotated) {
+		t.Fatal("one task did not see the other task's saved credentials")
+	}
+}

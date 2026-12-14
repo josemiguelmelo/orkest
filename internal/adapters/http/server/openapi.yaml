@@ -913,6 +913,7 @@ paths:
     put:
       tags: [WorkspaceEnvironment]
       operationId: putWorkspaceEnvironment
+      description: CODEX_AUTH_JSON accepts a pasted Codex ChatGPT login as a secret. Remove the workspace API key before configuring this login.
       security: [{bearerAuth: []}, {cookieAuth: []}]
       requestBody: {required: true, content: {application/json: {schema: {$ref: "#/components/schemas/WorkspaceEnvironmentInput"}}}}
       responses:

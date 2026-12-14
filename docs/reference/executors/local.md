@@ -37,3 +37,7 @@ ORKEST_AGENTCTL_BINARY=/absolute/path/to/orkest/bin/agentctl
 - Endpoint: loopback/dynamic port. Identity: PID plus observed start-time/command
   fingerprint to reject PID reuse after restart.
 - Platform shutdown preserves workers; unverifiable processes are never automatically replaced.
+
+A pasted [workspace Codex login](../runtimes/codex.md#shared-workspace-chatgpt-login)
+uses a separate writable workspace directory under the Local executor data
+root. It supersedes automatic discovery of the operator's login file.

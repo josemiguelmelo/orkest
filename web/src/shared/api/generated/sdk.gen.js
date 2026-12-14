@@ -957,6 +957,9 @@ export const deleteWorkspaceEnvironment = (options) => (options.client ?? client
     url: '/api/organizations/{orgID}/workspaces/{workspaceID}/environment/{name}',
     ...options
 });
+/**
+ * CODEX_AUTH_JSON accepts a pasted Codex ChatGPT login as a secret. Remove the workspace API key before configuring this login.
+ */
 export const putWorkspaceEnvironment = (options) => (options.client ?? client).put({
     requestValidator: async (data) => await z.object({
         body: zPutWorkspaceEnvironmentBody,

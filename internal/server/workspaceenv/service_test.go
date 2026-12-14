@@ -104,3 +104,32 @@ func TestEnvironmentSnapshotIsEncrypted(t *testing.T) {
 		t.Fatalf("snapshot=%v err=%v", opened, err)
 	}
 }
+
+func TestCodexLoginMustBeASecretAndExcludesWorkspaceAPIKeys(t *testing.T) {
+	box, err := secretbox.New("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	repo := &repositoryStub{values: map[string]workspaceenvmodel.StoredValue{}}
+	service := NewWorkspaceEnvironmentService(repo, workspaceStub{role: "admin"}, box)
+	login := workspaceenvmodel.Input{
+		Value: `{"auth_mode":"chatgpt","tokens":{"access_token":"fake-access","refresh_token":"fake-refresh","account_id":"fake-account"}}`,
+	}
+	if err := service.Put(ctx, "user", "org", "workspace", "CODEX_AUTH_JSON", login); !errors.Is(err, modelerrors.ErrInvalid) {
+		t.Fatalf("non-secret login should fail validation, got %v", err)
+	}
+	login.Secret = true
+	if err := service.Put(ctx, "user", "org", "workspace", "CODEX_AUTH_JSON", login); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"OPENAI_API_KEY", "CODEX_API_KEY"} {
+		if err := service.Put(ctx, "user", "org", "workspace", name, workspaceenvmodel.Input{Value: "fake-key", Secret: true}); !errors.Is(err, modelerrors.ErrInvalid) {
+			t.Fatalf("%s should conflict with the pasted login, got %v", name, err)
+		}
+	}
+	values, err := service.List(ctx, "user", "org", "workspace")
+	if err != nil || len(values) != 1 || !values[0].Secret || values[0].Value != "" {
+		t.Fatal("login status must hide the configured credential")
+	}
+}

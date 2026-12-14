@@ -176,3 +176,7 @@ older platform versions do not enforce saved mount semantics. See
 digests for Docker validation/execution. Active runs retain images; later runs
 may adopt compatible updates. Deployment, networking, trust, retention:
 [builder operations](../../operations/image-builds.md).
+
+A pasted [workspace Codex login](../runtimes/codex.md#shared-workspace-chatgpt-login)
+uses a separate writable workspace directory. The explicit host login mount
+and workspace login cannot be used together.

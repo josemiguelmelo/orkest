@@ -2,6 +2,7 @@ package agentctlhttp
 
 import (
 	wire "github.com/josemiguelmelo/orkest/internal/contracts/agentctl/v1"
+	runtimecatalog "github.com/josemiguelmelo/orkest/internal/contracts/runtimecatalog"
 	"github.com/josemiguelmelo/orkest/internal/platform/sliceutil"
 	orchestrationmodel "github.com/josemiguelmelo/orkest/internal/server/orchestration/model"
 )
@@ -82,7 +83,9 @@ func toWirePermissionResponse(value orchestrationmodel.PermissionResponse) wire.
 
 func toWireRunConfig(value orchestrationmodel.RunConfig) wire.RunConfig {
 	result := wire.RunConfig{}
-	result.RuntimeConfig = toWireRuntimeConfig(value.RuntimeConfig)
+	config := value.RuntimeConfig.Clone()
+	delete(config.Environment, runtimecatalog.CodexAuthJSON)
+	result.RuntimeConfig = toWireRuntimeConfig(config)
 	result.ExecutionProfileID = value.ExecutionProfileID
 	result.ExecutionImage = value.ExecutionImage
 	result.RestoreSession = value.RestoreSession

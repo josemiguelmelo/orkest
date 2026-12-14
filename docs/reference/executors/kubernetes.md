@@ -104,3 +104,7 @@ termination guarantees are not provided by this agent-only integration.
 The executor does not create namespaces, PVCs, network policies, or Helm
 resources. The Helm chart can create the namespaced RBAC and PVC; network policies
 and a compatible RWX storage class remain operator responsibilities.
+
+A pasted [workspace Codex login](../runtimes/codex.md#shared-workspace-chatgpt-login)
+uses a writable workspace credential subpath on the executor's shared PVC.
+It does not use or update the executor's legacy read-only Codex Secret.
