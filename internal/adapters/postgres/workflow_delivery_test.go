@@ -233,7 +233,7 @@ func testWorkflowDeliveryClaims(t *testing.T, db *PostgresDatabase, orgID, works
 		if dispatcher.calls.Load() != 1 {
 			t.Fatal("ordinary failure retried")
 		}
-		state(command, "failed", "failed", "")
+		state(command, "failed", "failed", "dispatch_failed")
 	})
 	t.Run("unavailable agentctl retains the reserved owner", func(t *testing.T) {
 		command := enqueue()

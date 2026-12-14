@@ -1,0 +1,21 @@
+{
+  "version": "2026-12-05.1",
+  "effectiveDate": "2026-12-05",
+  "rates": [
+    {
+      "provider": "openai",
+      "models": ["gpt-4.1", "gpt-4.1-2025-04-14"],
+      "tokenSemantics": "openai-inclusive-input",
+      "input": "2", "output": "8", "cacheRead": "0.50", "cacheWrite": "0",
+      "reference": "https://developers.openai.com/api/docs/models/gpt-4.1"
+    },
+    {
+      "provider": "anthropic",
+      "models": ["claude-sonnet-4-5", "claude-sonnet-4-5-20250929"],
+      "tokenSemantics": "anthropic-exclusive-input",
+      "input": "3", "output": "15", "cacheRead": "0.30", "cacheWrite": "3.75", "cacheWriteHour": "6",
+      "maxInput": 200000,
+      "reference": "https://platform.claude.com/docs/en/about-claude/pricing"
+    }
+  ]
+}

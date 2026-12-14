@@ -18,6 +18,7 @@ import (
 
 	"github.com/josemiguelmelo/orkest/internal/adapters/gitprovider"
 	configmodel "github.com/josemiguelmelo/orkest/internal/agentctl/config/model"
+	"github.com/josemiguelmelo/orkest/internal/agentctl/interaction"
 	agentruntime "github.com/josemiguelmelo/orkest/internal/agentctl/runtime"
 	coreruntime "github.com/josemiguelmelo/orkest/internal/contracts/runtimecatalog"
 )
@@ -60,14 +61,14 @@ func (h *Host) Runtime() coreruntime.Runtime { return h.profile.Descriptor().Run
 func (h *Host) Version() string { return h.profile.Descriptor().Version }
 
 func (h *Host) Launch(ctx context.Context, config configmodel.RuntimeConfig) (agentruntime.RuntimeSession, error) {
-	return h.start(ctx, config, false)
+	return h.start(ctx, config, false, nil)
 }
 
 func (h *Host) Restore(ctx context.Context, config configmodel.RuntimeConfig) (agentruntime.RuntimeSession, error) {
-	return h.start(ctx, config, true)
+	return h.start(ctx, config, true, nil)
 }
 
-func (h *Host) start(ctx context.Context, config configmodel.RuntimeConfig, restoring bool) (agentruntime.RuntimeSession, error) {
+func (h *Host) start(ctx context.Context, config configmodel.RuntimeConfig, restoring bool, usageSink func(interaction.UsageObservation) error) (agentruntime.RuntimeSession, error) {
 	config = config.Clone()
 	descriptor := h.profile.Descriptor()
 	if err := h.validateStartup(ctx, config, descriptor); err != nil {
@@ -129,6 +130,13 @@ func (h *Host) start(ctx context.Context, config configmodel.RuntimeConfig, rest
 			_ = session.Close()
 		}
 	}()
+	session.callbacks.mu.Lock()
+	session.callbacks.usageSink = usageSink
+	session.callbacks.usageQualifier, _ = h.profile.(agentruntime.UsageProfile)
+	session.callbacks.usageConfig = config
+	session.callbacks.usageVersion = descriptor.Version
+	session.callbacks.usageRestoring = restoring
+	session.callbacks.mu.Unlock()
 	h.registerSessionSecrets(session, config, prepared)
 	session.questionTool = questionTool
 	if questionTool != nil {
@@ -353,3 +361,8 @@ func safeRuntimeDiagnostic(value string, environment []string) string {
 }
 
 var _ agentruntime.RuntimeHost = (*Host)(nil)
+
+// StartWithUsage binds durable telemetry before the protocol can replay history.
+func (h *Host) StartWithUsage(ctx context.Context, config configmodel.RuntimeConfig, restoring bool, sink func(interaction.UsageObservation) error) (agentruntime.RuntimeSession, error) {
+	return h.start(ctx, config, restoring, sink)
+}

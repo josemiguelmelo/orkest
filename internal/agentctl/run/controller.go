@@ -174,7 +174,15 @@ func (c *RunController) startReservedSession(mode sessionStartMode, config confi
 	defer cancel()
 	var session agentruntime.RuntimeSession
 	var err error
-	if mode == restoreSession {
+	if usageHost, ok := c.host.(agentruntime.UsageRuntimeHost); ok {
+		c.conversation.mu.Lock()
+		clone := config.Clone()
+		c.conversation.config = &clone
+		c.conversation.state.usesTaskSession = config.TaskSessionID != ""
+		c.conversation.replayExistingJournal = mode == restoreSession
+		c.conversation.mu.Unlock()
+		session, err = usageHost.StartWithUsage(ctx, config.ForRuntime(), mode == restoreSession, c.conversation.recordUsage)
+	} else if mode == restoreSession {
 		session, err = c.host.Restore(ctx, config.ForRuntime())
 	} else {
 		session, err = c.host.Launch(ctx, config.ForRuntime())

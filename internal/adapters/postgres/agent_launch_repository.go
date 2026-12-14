@@ -72,18 +72,35 @@ func (r *AgentLaunchPostgresRepository) SaveEvent(ctx context.Context, event orc
 	if err != nil {
 		return fmt.Errorf("encode agent event: %w", err)
 	}
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	q := r.queries.WithTx(tx)
+	inserted, err := q.SaveAgentLaunchEvent(ctx, sqlc.SaveAgentLaunchEventParams{RunID: event.RunID, LastSequence: int64(event.Sequence), Event: payload})
+	if err != nil {
+		return err
+	}
+	if inserted == 0 {
+		return tx.Commit(ctx)
+	}
 	if event.Payload.Type == orchestrationmodel.EventPromptAccepted && event.Payload.CommandID != "" {
-		if err := r.PromptDelivered(ctx, event.RunID, event.Payload.CommandID); err != nil {
+		if err = q.MarkPromptDelivered(ctx, sqlc.MarkPromptDeliveredParams{RunID: event.RunID, CommandID: event.Payload.CommandID}); err != nil {
 			return err
 		}
 	}
-	if event.Payload.TaskSessionID != "" && event.Payload.SessionID != "" {
-		if err := r.queries.SetRuntimeSessionID(ctx, sqlc.SetRuntimeSessionIDParams{ID: event.Payload.TaskSessionID, RuntimeSessionID: event.Payload.SessionID}); err != nil {
+	if event.Payload.Usage == nil && event.Payload.TaskSessionID != "" && event.Payload.SessionID != "" {
+		if err = q.SetRuntimeSessionID(ctx, sqlc.SetRuntimeSessionIDParams{ID: event.Payload.TaskSessionID, RuntimeSessionID: event.Payload.SessionID}); err != nil {
 			return err
 		}
 	}
-	_, err = r.queries.SaveAgentLaunchEvent(ctx, sqlc.SaveAgentLaunchEventParams{RunID: event.RunID, LastSequence: int64(event.Sequence), Event: payload})
-	return err
+	if event.Payload.Usage != nil {
+		if err = q.EnqueueRuntimeUsageProjection(ctx, sqlc.EnqueueRuntimeUsageProjectionParams{EventRunID: event.RunID, EventSequence: int64(event.Sequence)}); err != nil {
+			return fmt.Errorf("queue runtime usage: %w", err)
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 func (r *AgentLaunchPostgresRepository) SaveTerminalEvent(ctx context.Context, event orchestrationmodel.Event, status orchestrationmodel.LaunchStatus) error {

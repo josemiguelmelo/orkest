@@ -1,6 +1,116 @@
 export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
+export type TaskCostAmount = {
+    /**
+     * Exact decimal. No binary floating-point conversion is required.
+     */
+    amount: string;
+    /**
+     * Currency code or nonmonetary unit such as credits. Unlike units are never added.
+     */
+    unit: string;
+    /**
+     * Alternative valuations of the same usage; never add reported and estimated totals.
+     */
+    source: 'reported' | 'estimated';
+};
+export type TaskCostSummary = {
+    totals: Array<TaskCostAmount>;
+    stages: Array<TaskCostStage>;
+    unattributed: Array<TaskCostAmount>;
+    coverage: string;
+    provisional: boolean;
+    runCount: number;
+    /**
+     * Visit breakdown includes at most 1000 runs in stable ID order. Task and stage totals include all known runs. Paginate run details to inspect all work.
+     */
+    truncated: boolean;
+};
+export type TaskCostStage = {
+    workflowId: string;
+    stageId: string;
+    name: string;
+    totals: Array<TaskCostAmount>;
+    visitCount?: number;
+    visits: Array<TaskCostVisit>;
+    coverage: string;
+};
+export type TaskCostVisit = {
+    stageVersion: number;
+    name: string;
+    totals: Array<TaskCostAmount>;
+    runCount: number;
+    coverage: string;
+};
+export type TaskCostVisitPage = {
+    visits: Array<TaskCostVisit>;
+    nextCursor?: string;
+};
+/**
+ * Native billable categories where known. Categories may overlap according to source semantics and must not be added without qualification.
+ */
+export type TaskCostTokens = {
+    input?: number;
+    output?: number;
+    cacheRead?: number;
+    cacheWrite?: number;
+    reasoning?: number;
+};
+export type TaskCostRun = {
+    runId: string;
+    taskSessionId: string;
+    workflowId?: string;
+    stageId?: string;
+    stageVersion: number;
+    stageName?: string;
+    attribution: string;
+    runtime?: string;
+    provider?: string;
+    model?: string;
+    tokens?: TaskCostTokens;
+    totals: Array<TaskCostAmount>;
+    coverage: string;
+    provisional: boolean;
+    createdAt: string;
+};
+export type TaskCostRunPage = {
+    runs: Array<TaskCostRun>;
+    nextCursor?: string;
+};
+export type TaskCostValuation = {
+    source: string;
+    amount?: string;
+    unit?: string;
+    rateVersion?: string;
+    effectiveDate?: string;
+    reference?: string;
+    inputs?: {
+        [key: string]: unknown;
+    };
+    coverage: string;
+    reason?: string;
+};
+export type TaskCostObservation = {
+    id: number;
+    runId?: string;
+    source: string;
+    observationId: string;
+    revision: number;
+    /**
+     * Normalized usage evidence; excludes prompts and credentials.
+     */
+    payload: {
+        [key: string]: unknown;
+    };
+    valuations: Array<TaskCostValuation>;
+    coverage: string;
+    reason?: string;
+};
+export type TaskCostObservationPage = {
+    observations: Array<TaskCostObservation>;
+    nextCursor?: string;
+};
 export type PlatformAdminOverview = {
     enabledUsers: number;
     organizations: number;
@@ -777,6 +887,176 @@ export type McpServerInput = {
 };
 export type CodeRepositoryCreate2 = CodeRepositoryCreate;
 export type TaskIntegration2 = TaskIntegrationInputWritable;
+export type ListTaskCostObservationsData = {
+    body?: never;
+    path: {
+        orgID: string;
+        workspaceID: string;
+        taskID: string;
+        runID: string;
+    };
+    query?: {
+        after?: string;
+        limit?: number;
+    };
+    url: '/api/organizations/{orgID}/workspaces/{workspaceID}/tasks/{taskID}/costs/runs/{runID}/observations';
+};
+export type ListTaskCostObservationsErrors = {
+    /**
+     * Request body or role is invalid
+     */
+    400: Error;
+    /**
+     * Missing or invalid credentials
+     */
+    401: Error;
+    /**
+     * Insufficient role permissions
+     */
+    403: Error;
+    /**
+     * Resource is absent or inaccessible
+     */
+    404: Error;
+    /**
+     * Internal server error
+     */
+    500: Error;
+};
+export type ListTaskCostObservationsError = ListTaskCostObservationsErrors[keyof ListTaskCostObservationsErrors];
+export type ListTaskCostObservationsResponses = {
+    /**
+     * Observation page
+     */
+    200: TaskCostObservationPage;
+};
+export type ListTaskCostObservationsResponse = ListTaskCostObservationsResponses[keyof ListTaskCostObservationsResponses];
+export type GetTaskCostsData = {
+    body?: never;
+    path: {
+        orgID: string;
+        workspaceID: string;
+        taskID: string;
+    };
+    query?: {
+        includeVisits?: boolean;
+    };
+    url: '/api/organizations/{orgID}/workspaces/{workspaceID}/tasks/{taskID}/costs';
+};
+export type GetTaskCostsErrors = {
+    /**
+     * Missing or invalid credentials
+     */
+    401: Error;
+    /**
+     * Insufficient role permissions
+     */
+    403: Error;
+    /**
+     * Resource is absent or inaccessible
+     */
+    404: Error;
+    /**
+     * Internal server error
+     */
+    500: Error;
+};
+export type GetTaskCostsError = GetTaskCostsErrors[keyof GetTaskCostsErrors];
+export type GetTaskCostsResponses = {
+    /**
+     * Task cost summary
+     */
+    200: TaskCostSummary;
+};
+export type GetTaskCostsResponse = GetTaskCostsResponses[keyof GetTaskCostsResponses];
+export type ListTaskCostVisitsData = {
+    body?: never;
+    path: {
+        orgID: string;
+        workspaceID: string;
+        taskID: string;
+    };
+    query: {
+        workflowId: string;
+        stageId: string;
+        after?: string;
+        limit?: number;
+    };
+    url: '/api/organizations/{orgID}/workspaces/{workspaceID}/tasks/{taskID}/costs/visits';
+};
+export type ListTaskCostVisitsErrors = {
+    /**
+     * Request body or role is invalid
+     */
+    400: Error;
+    /**
+     * Missing or invalid credentials
+     */
+    401: Error;
+    /**
+     * Insufficient role permissions
+     */
+    403: Error;
+    /**
+     * Resource is absent or inaccessible
+     */
+    404: Error;
+    /**
+     * Internal server error
+     */
+    500: Error;
+};
+export type ListTaskCostVisitsError = ListTaskCostVisitsErrors[keyof ListTaskCostVisitsErrors];
+export type ListTaskCostVisitsResponses = {
+    /**
+     * Visit page
+     */
+    200: TaskCostVisitPage;
+};
+export type ListTaskCostVisitsResponse = ListTaskCostVisitsResponses[keyof ListTaskCostVisitsResponses];
+export type ListTaskCostRunsData = {
+    body?: never;
+    path: {
+        orgID: string;
+        workspaceID: string;
+        taskID: string;
+    };
+    query?: {
+        after?: string;
+        limit?: number;
+    };
+    url: '/api/organizations/{orgID}/workspaces/{workspaceID}/tasks/{taskID}/costs/runs';
+};
+export type ListTaskCostRunsErrors = {
+    /**
+     * Request body or role is invalid
+     */
+    400: Error;
+    /**
+     * Missing or invalid credentials
+     */
+    401: Error;
+    /**
+     * Insufficient role permissions
+     */
+    403: Error;
+    /**
+     * Resource is absent or inaccessible
+     */
+    404: Error;
+    /**
+     * Internal server error
+     */
+    500: Error;
+};
+export type ListTaskCostRunsError = ListTaskCostRunsErrors[keyof ListTaskCostRunsErrors];
+export type ListTaskCostRunsResponses = {
+    /**
+     * Run cost page
+     */
+    200: TaskCostRunPage;
+};
+export type ListTaskCostRunsResponse = ListTaskCostRunsResponses[keyof ListTaskCostRunsResponses];
 export type StopTaskEditorData = {
     body?: never;
     path: {

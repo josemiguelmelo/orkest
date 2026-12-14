@@ -1,0 +1,33 @@
+.task-costs {
+  overflow-wrap: anywhere;
+}
+.task-costs th[scope='row'] {
+  font-size: inherit;
+  text-transform: none;
+  letter-spacing: normal;
+  vertical-align: top;
+}
+.task-costs td {
+  vertical-align: top;
+}
+.task-costs ul {
+  padding-inline-start: 18px;
+}
+.task-costs summary {
+  cursor: pointer;
+}
+.task-costs .table-wrap {
+  margin-block: 12px;
+}
+
+.task-costs table {
+  min-width: 620px;
+}
+.task-costs th[scope='row'] {
+  font-weight: 400;
+}
+.task-costs .cost-coverage,
+.task-costs .cost-unavailable {
+  display: block;
+  margin-block: 4px;
+}

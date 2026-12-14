@@ -20,6 +20,7 @@ Documented hazards below; SQL is the complete inventory.
 | [Artifacts](#artifacts) | 0037 |
 | [Workflow delivery claims](#workflow-delivery-claims) | 0038 |
 | [Workspace host volumes](#workspace-host-volumes) | 0040 |
+| [Runtime usage and costs](#runtime-usage-and-costs) | 0057–0061 |
 
 ## Earlier schemas and repository links
 
@@ -161,3 +162,39 @@ history are preserved. Internal success/completion movement rules still require
 a different target. Constraint replacement validates existing rows and takes a
 table lock; apply it with ingestion stopped. Rollback refuses existing same-stage
 integration rules: remove them or select different targets before rolling back.
+
+## Runtime usage and costs
+
+- **0057:** adds run-start attribution, raw usage revisions, a normalized ledger,
+  session/source baselines and immutable valuation history. Existing tasks, native
+  sessions, credentials and working trees are preserved. Historical stage values
+  backfilled by migration 0035 do not establish truthful cost attribution; no cost
+  history is manufactured for those runs.
+- Upgrade the platform before agentctl workers. An older platform can accept new
+  activity while omitting its accounting effects; a cursor advanced by that binary
+  does not establish a complete usage history. Old workers can continue with usage
+  unavailable. Existing workflow-delivery upgrade restrictions still apply.
+- **0058:** adds the durable accounting queue, cumulative checkpoints and task
+  history indexes. The platform commits jobs with activity and the cursor, then
+  projects ledger, baseline and valuation effects separately. Drain all old
+  platform replicas before relying on queue isolation. Retrying an accounting job
+  uses the same durable activity event.
+- **0059:** indexes failed jobs for paginated run evidence and assigns evidence
+  identifiers to existing failures from the observation sequence. Raw evidence
+  stays in the activity journal.
+- **0060–0061:** backfill amount, evidence, run and visit counters from the
+  existing ledger and launch rows. Apply with platform writers stopped when
+  upgrading a populated costs database. The migrations lock and scan these
+  tables. Resume only after the backfill and its maintenance triggers commit.
+  Rolling these migrations back removes derived totals and failure-display
+  metadata. Ledger entries, raw activity and the projection queue are retained.
+- Before rolling back 0058, stop accounting ingestion and drain the queue. Back
+  up pending and failed jobs for reconciliation. The down migration removes the
+  queue and checkpoints, and retains raw activity and posted accounting. An old
+  binary starts from the saved cursor, so it cannot automatically account for
+  work that was still queued. Rolling back 0057 also removes captured usage,
+  attribution and valuation history.
+- Price catalogs are append-only application assets. Preserve versions referenced
+  by saved valuations, including when rebuilding corrected usage intervals.
+
+See [accounting and mixed-version rules](../development/runtime-costs.md).

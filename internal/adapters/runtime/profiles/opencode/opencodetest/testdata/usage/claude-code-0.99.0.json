@@ -1,0 +1,1 @@
+{"stopReason":"end_turn","usage":{"inputTokens":10,"outputTokens":2},"_meta":{"quota":{"model_usage":[{"model":"claude-sonnet-4-5","token_count":{"inputTokens":100,"outputTokens":20,"cachedInputTokens":40,"cachedWriteTokens":0,"reasoningOutputTokens":0}}]}}}

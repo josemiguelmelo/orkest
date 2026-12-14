@@ -12,6 +12,7 @@ Start with [local setup](../README.md).
 | Implementation/limitations | [Status](status.md) |
 | Agent configuration | [Agent configuration](guides/agent-configuration.md), [runtimes](reference/runtimes/README.md) |
 | Task lifecycle | [Workflows](guides/workflows.md), [sessions](guides/sessions.md), [artifacts](guides/artifacts.md), [scheduled jobs](guides/scheduled-jobs.md) |
+| Task usage and costs | [Reading usage and costs](guides/runtime-costs.md), [accounting contract and capabilities](development/runtime-costs.md) |
 | Repositories/imports | [Integrations](guides/integrations.md) |
 | Platform setup | [Quick start](../README.md#run-locally), [Compose](guides/local-setup.md), [Helm and ArgoCD](operations/helm.md), [configuration](operations/configuration.md) |
 | Agent execution | [Docker](reference/executors/docker.md), [Kubernetes](reference/executors/kubernetes.md), [Local](reference/executors/local.md), [execution profiles](guides/execution-profiles.md) |

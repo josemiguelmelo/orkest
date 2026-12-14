@@ -39,6 +39,7 @@ func Run(version string) {
 			os.Exit(0)
 		}
 		var activePrompt any
+		activeUsage := false
 		modelSelected := false
 		scanner := bufio.NewScanner(os.Stdin)
 		for scanner.Scan() {
@@ -78,6 +79,9 @@ func Run(version string) {
 					fixtureSend(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "fixture-session", "update": map[string]any{"sessionUpdate": "user_message_chunk", "content": map[string]any{"type": "text", "text": string(data)}}}})
 				}
 				fixtureSend(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "fixture-session", "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "restored history"}}}})
+				if os.Getenv("ORKEST_USAGE_FIXTURE") == "1" {
+					fixtureUsageUpdate(false)
+				}
 				result = map[string]any{}
 			case "session/set_config_option":
 				var params struct {
@@ -123,6 +127,23 @@ func Run(version string) {
 				questionText, questionKey, _ := strings.Cut(params.Prompt[0].Text, "\n\n[Orkest question tool commandKey: ")
 				params.Prompt[0].Text = questionText
 				questionKey = strings.TrimSuffix(questionKey, "]")
+				if strings.HasPrefix(params.Prompt[0].Text, "usage:") {
+					fixtureUsageUpdate(true)
+					if params.Prompt[0].Text == "usage:fail" {
+						fixtureSend(map[string]any{"jsonrpc": "2.0", "id": request.ID, "error": map[string]any{"code": -32603, "message": "fixture prompt failure"}})
+						continue
+					}
+					if params.Prompt[0].Text == "usage:tool-loop" {
+						fixtureSend(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "fixture-session", "update": map[string]any{"sessionUpdate": "tool_call", "toolCallId": "usage-tool", "title": "Fixture tool", "status": "completed"}}})
+					}
+					fixtureSend(map[string]any{"jsonrpc": "2.0", "method": "session/update", "params": map[string]any{"sessionId": "fixture-session", "update": map[string]any{"sessionUpdate": "agent_message_chunk", "content": map[string]any{"type": "text", "text": "usage fixture ready"}}}})
+					if params.Prompt[0].Text == "usage:wait" {
+						activePrompt, activeUsage = request.ID, true
+						continue
+					}
+					result = fixtureUsageResult(params.Prompt[0].Text)
+					break
+				}
 				if strings.HasPrefix(params.Prompt[0].Text, "probe:") {
 					var data []byte
 					var err error
@@ -226,7 +247,12 @@ func Run(version string) {
 				activePrompt = nil
 				continue
 			case "session/cancel":
-				fixtureSend(map[string]any{"jsonrpc": "2.0", "id": activePrompt, "result": map[string]any{"stopReason": "cancelled"}})
+				var outcome any = map[string]any{"stopReason": "cancelled"}
+				if activeUsage {
+					outcome = fixtureUsageResult("cancelled")
+				}
+				fixtureSend(map[string]any{"jsonrpc": "2.0", "id": activePrompt, "result": outcome})
+				activeUsage = false
 				activePrompt = nil
 				continue
 			default:

@@ -195,3 +195,87 @@ export const stageProvidersQuery = (userID: string) =>
     queryFn: ({ signal }) =>
       data(sdk.listWorkflowStageIntegrationProviders({ ...command, signal })),
   });
+
+export const taskCostsQuery = (s: WorkspaceScope, taskID: string) =>
+  queryOptions({
+    queryKey: [...keys.workspace(s), 'tasks', taskID, 'costs'],
+    queryFn: ({ signal }) =>
+      data(
+        sdk.getTaskCosts({
+          ...command,
+          path: { ...path(s), taskID },
+          query: { includeVisits: false },
+          signal,
+        }),
+      ),
+    refetchInterval: (query) => (query.state.data?.provisional ? 5000 : false),
+  });
+export const taskCostVisitsQuery = (
+  s: WorkspaceScope,
+  taskID: string,
+  workflowId: string,
+  stageId: string,
+  after = '',
+) =>
+  queryOptions({
+    queryKey: [
+      ...keys.workspace(s),
+      'tasks',
+      taskID,
+      'costs',
+      'visits',
+      workflowId,
+      stageId,
+      after,
+    ],
+    queryFn: ({ signal }) =>
+      data(
+        sdk.listTaskCostVisits({
+          ...command,
+          path: { ...path(s), taskID },
+          query: { workflowId, stageId, after, limit: 25 },
+          signal,
+        }),
+      ),
+  });
+
+export const taskCostRunsQuery = (s: WorkspaceScope, taskID: string, after = '') =>
+  queryOptions({
+    queryKey: [...keys.workspace(s), 'tasks', taskID, 'costs', 'runs', after],
+    queryFn: ({ signal }) =>
+      data(
+        sdk.listTaskCostRuns({
+          ...command,
+          path: { ...path(s), taskID },
+          query: { after, limit: 25 },
+          signal,
+        }),
+      ),
+  });
+export const taskCostObservationsQuery = (
+  s: WorkspaceScope,
+  taskID: string,
+  runID: string,
+  after = '',
+) =>
+  queryOptions({
+    queryKey: [
+      ...keys.workspace(s),
+      'tasks',
+      taskID,
+      'costs',
+      'runs',
+      runID,
+      'observations',
+      after,
+    ],
+    queryFn: ({ signal }) =>
+      data(
+        sdk.listTaskCostObservations({
+          ...command,
+          path: { ...path(s), taskID, runID },
+          query: { after, limit: 25 },
+          signal,
+        }),
+      ),
+  });

@@ -208,6 +208,70 @@ type RunArtifactInput struct {
 	RevisionID string `json:"revision_id"`
 }
 
+type RuntimeUsageBaseline struct {
+	WorkspaceID     string `json:"workspace_id"`
+	TaskID          string `json:"task_id"`
+	TaskSessionID   string `json:"task_session_id"`
+	Source          string `json:"source"`
+	NativeSessionID string `json:"native_session_id"`
+	AccountingScope string `json:"accounting_scope"`
+	Epoch           string `json:"epoch"`
+	ObservationID   int64  `json:"observation_id"`
+	Payload         []byte `json:"payload"`
+	Checkpoint      []byte `json:"checkpoint"`
+}
+
+type RuntimeUsageLedger struct {
+	ObservationID int64       `json:"observation_id"`
+	RunID         pgtype.Text `json:"run_id"`
+	Normalized    []byte      `json:"normalized"`
+	Valuations    []byte      `json:"valuations"`
+	Coverage      string      `json:"coverage"`
+	Reason        string      `json:"reason"`
+	RollupScope   []string    `json:"rollup_scope"`
+}
+
+type RuntimeUsageObservation struct {
+	ID                int64              `json:"id"`
+	OrganizationID    string             `json:"organization_id"`
+	WorkspaceID       string             `json:"workspace_id"`
+	TaskID            string             `json:"task_id"`
+	TaskSessionID     string             `json:"task_session_id"`
+	Source            string             `json:"source"`
+	NativeSessionID   string             `json:"native_session_id"`
+	AccountingScope   string             `json:"accounting_scope"`
+	Epoch             string             `json:"epoch"`
+	ObservationID     string             `json:"observation_id"`
+	Revision          int64              `json:"revision"`
+	TransportRunID    string             `json:"transport_run_id"`
+	TransportSequence int64              `json:"transport_sequence"`
+	Payload           []byte             `json:"payload"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+}
+
+type RuntimeUsageProjectionJob struct {
+	ID                int64              `json:"id"`
+	RunID             string             `json:"run_id"`
+	Sequence          int64              `json:"sequence"`
+	TaskSessionID     string             `json:"task_session_id"`
+	Attempts          int32              `json:"attempts"`
+	ReadyAt           pgtype.Timestamptz `json:"ready_at"`
+	Failed            bool               `json:"failed"`
+	FailureReason     string             `json:"failure_reason"`
+	FailureEvidenceID pgtype.Int8        `json:"failure_evidence_id"`
+	OrganizationID    string             `json:"organization_id"`
+	WorkspaceID       string             `json:"workspace_id"`
+	TaskID            string             `json:"task_id"`
+}
+
+type RuntimeUsageValuationHistory struct {
+	ID            int64              `json:"id"`
+	ObservationID int64              `json:"observation_id"`
+	Normalized    []byte             `json:"normalized"`
+	Valuations    []byte             `json:"valuations"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+}
+
 type ScheduledJob struct {
 	ID           string             `json:"id"`
 	WorkspaceID  string             `json:"workspace_id"`
@@ -325,6 +389,71 @@ type TaskComment struct {
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
 }
 
+type TaskCostAmountTotal struct {
+	OrganizationID string         `json:"organization_id"`
+	WorkspaceID    string         `json:"workspace_id"`
+	TaskID         string         `json:"task_id"`
+	WorkflowID     string         `json:"workflow_id"`
+	StageID        string         `json:"stage_id"`
+	Unattributed   bool           `json:"unattributed"`
+	Unit           string         `json:"unit"`
+	Source         string         `json:"source"`
+	Amount         pgtype.Numeric `json:"amount"`
+	Entries        int64          `json:"entries"`
+}
+
+type TaskCostEvidenceTotal struct {
+	OrganizationID string `json:"organization_id"`
+	WorkspaceID    string `json:"workspace_id"`
+	TaskID         string `json:"task_id"`
+	RunID          string `json:"run_id"`
+	Observations   int64  `json:"observations"`
+	Complete       int64  `json:"complete"`
+	Unavailable    int64  `json:"unavailable"`
+	WithoutStage   int64  `json:"without_stage"`
+	Unallocated    int64  `json:"unallocated"`
+	ObservedRuns   int64  `json:"observed_runs"`
+}
+
+type TaskCostRunCount struct {
+	OrganizationID string `json:"organization_id"`
+	WorkspaceID    string `json:"workspace_id"`
+	TaskID         string `json:"task_id"`
+	Status         string `json:"status"`
+	Runs           int64  `json:"runs"`
+}
+
+type TaskCostStageCount struct {
+	OrganizationID string `json:"organization_id"`
+	WorkspaceID    string `json:"workspace_id"`
+	TaskID         string `json:"task_id"`
+	WorkflowID     string `json:"workflow_id"`
+	StageID        string `json:"stage_id"`
+	Runs           int64  `json:"runs"`
+	Visits         int64  `json:"visits"`
+}
+
+type TaskCostStageEvidenceTotal struct {
+	OrganizationID string `json:"organization_id"`
+	WorkspaceID    string `json:"workspace_id"`
+	TaskID         string `json:"task_id"`
+	WorkflowID     string `json:"workflow_id"`
+	StageID        string `json:"stage_id"`
+	ObservedRuns   int64  `json:"observed_runs"`
+	Incomplete     int64  `json:"incomplete"`
+	Unallocated    int64  `json:"unallocated"`
+}
+
+type TaskCostVisitRunCount struct {
+	OrganizationID string `json:"organization_id"`
+	WorkspaceID    string `json:"workspace_id"`
+	TaskID         string `json:"task_id"`
+	WorkflowID     string `json:"workflow_id"`
+	StageID        string `json:"stage_id"`
+	StageVersion   int64  `json:"stage_version"`
+	Runs           int64  `json:"runs"`
+}
+
 type TaskIntegration struct {
 	ID                  string             `json:"id"`
 	WorkspaceID         string             `json:"workspace_id"`
@@ -346,6 +475,18 @@ type TaskRepository struct {
 	WorkspaceID  string `json:"workspace_id"`
 	TaskID       string `json:"task_id"`
 	RepositoryID string `json:"repository_id"`
+}
+
+type TaskRunCostAttribution struct {
+	RunID            string `json:"run_id"`
+	OrganizationID   string `json:"organization_id"`
+	WorkspaceID      string `json:"workspace_id"`
+	TaskID           string `json:"task_id"`
+	WorkflowID       string `json:"workflow_id"`
+	StageID          string `json:"stage_id"`
+	StageVersion     int64  `json:"stage_version"`
+	StageName        string `json:"stage_name"`
+	InitialCommandID string `json:"initial_command_id"`
 }
 
 type TaskStageHistory struct {

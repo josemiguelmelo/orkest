@@ -34,6 +34,10 @@ func (c *client) handleRequest(ctx context.Context, method string, raw json.RawM
 		}
 		result, err = c.RequestPermission(ctx, request)
 	case "session/update":
+		if handled, usageErr := c.usageNotification(raw); handled {
+			logUsageFailure(usageErr)
+			return nil, nil
+		}
 		var request sdk.SessionNotification
 		if json.Unmarshal(raw, &request) != nil {
 			return nil, sdk.NewInvalidParams("invalid session update")

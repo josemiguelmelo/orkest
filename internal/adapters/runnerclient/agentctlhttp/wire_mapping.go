@@ -138,6 +138,10 @@ func fromWireEvent(value wire.Event) orchestrationmodel.AgentActivityEvent {
 	result.CommandID = value.CommandID
 	result.RequestID = value.RequestID
 	result.Text = value.Text
+	if value.Usage != nil {
+		mapped := fromWireUsage(*value.Usage)
+		result.Usage = &mapped
+	}
 	if value.Update != nil {
 		mapped := fromWireUpdate(*value.Update)
 		result.Update = &mapped
@@ -193,4 +197,39 @@ func toWireQuestionAnswer(value orchestrationmodel.QuestionAnswer) wire.Question
 
 func toWireQuestionResponse(value orchestrationmodel.QuestionResponse) wire.QuestionResponse {
 	return wire.QuestionResponse{AnsweredBy: value.AnsweredBy, TaskID: value.TaskID, TaskSessionID: value.TaskSessionID, RunID: value.RunID, SessionID: value.SessionID, CommandID: value.CommandID, RequestID: value.RequestID, SubmissionID: value.SubmissionID, Answer: toWireQuestionAnswer(value.Answer)}
+}
+
+func fromWireUsage(value wire.UsageObservation) orchestrationmodel.UsageObservation {
+	result := orchestrationmodel.UsageObservation{}
+	result.Source = value.Source
+	result.ObservationID = value.ObservationID
+	result.Revision = value.Revision
+	result.SourceSequence = value.SourceSequence
+	result.Scope = value.Scope
+	result.Epoch = value.Epoch
+	result.Semantics = value.Semantics
+	result.OriginRunID = value.OriginRunID
+	result.OriginCommandID = value.OriginCommandID
+	result.NativeSessionID = value.NativeSessionID
+	result.Runtime = value.Runtime
+	result.RuntimeVersion = value.RuntimeVersion
+	result.Provider = value.Provider
+	result.Model = value.Model
+	result.ObservedAt = value.ObservedAt
+	result.Replay = value.Replay
+	result.BaselineKnown = value.BaselineKnown
+	result.Completeness = value.Completeness
+	result.Reason = value.Reason
+	result.Amount = value.Amount
+	result.Unit = value.Unit
+	result.ContextUsed = value.ContextUsed
+	result.ContextSize = value.ContextSize
+	result.TokenSemantics = value.TokenSemantics
+	result.PricingTier = value.PricingTier
+	result.CacheWriteTTL = value.CacheWriteTTL
+	result.BillingMode = value.BillingMode
+	if value.Tokens != nil {
+		result.Tokens = &orchestrationmodel.UsageTokens{Input: value.Tokens.Input, Output: value.Tokens.Output, CacheRead: value.Tokens.CacheRead, CacheWrite: value.Tokens.CacheWrite, Reasoning: value.Tokens.Reasoning}
+	}
+	return result
 }

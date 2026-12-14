@@ -47,6 +47,7 @@ import (
 	"github.com/josemiguelmelo/orkest/internal/server/scheduledjob"
 	"github.com/josemiguelmelo/orkest/internal/server/skill"
 	"github.com/josemiguelmelo/orkest/internal/server/task"
+	"github.com/josemiguelmelo/orkest/internal/server/taskcost"
 	"github.com/josemiguelmelo/orkest/internal/server/taskeditor"
 	"github.com/josemiguelmelo/orkest/internal/server/taskintegration"
 	"github.com/josemiguelmelo/orkest/internal/server/workflow"
@@ -429,6 +430,8 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 	jobWorker := scheduledjob.NewScheduledJobWorker(jobRepository, jobDispatcher, jobService, logger)
 	runnerWG.Add(1)
 	go func() { defer runnerWG.Done(); jobWorker.Run(runnerCtx) }()
+	runnerWG.Add(1)
+	go func() { defer runnerWG.Done(); taskcost.RunProjectionWorker(runnerCtx, launchRepo, logger) }()
 	router, err := httpapi.NewRouter(ctx, httpapi.RouterDependencies{
 		Editor:        editorGateway,
 		ScheduledJobs: jobService, JobDispatcher: jobDispatcher,
@@ -441,6 +444,7 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 		Agents:            agents,
 		CodeRepositories:  codeRepositories,
 		Tasks:             tasks,
+		TaskCosts:         taskcost.NewTaskCostService(postgres.NewTaskCostPostgresRepository(database)),
 		Integrations:      integrations,
 		StageIntegrations: stageIntegrations,
 		MCPServers:        mcpServerService,

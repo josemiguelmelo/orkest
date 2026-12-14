@@ -1,4 +1,252 @@
 import * as z from 'zod';
+export declare const zTaskCostAmount: z.ZodObject<{
+    amount: z.ZodString;
+    unit: z.ZodString;
+    source: z.ZodEnum<{
+        reported: "reported";
+        estimated: "estimated";
+    }>;
+}, z.core.$strip>;
+export declare const zTaskCostVisit: z.ZodObject<{
+    stageVersion: z.ZodCoercedBigInt<unknown>;
+    name: z.ZodString;
+    totals: z.ZodArray<z.ZodObject<{
+        amount: z.ZodString;
+        unit: z.ZodString;
+        source: z.ZodEnum<{
+            reported: "reported";
+            estimated: "estimated";
+        }>;
+    }, z.core.$strip>>;
+    runCount: z.ZodCoercedBigInt<unknown>;
+    coverage: z.ZodString;
+}, z.core.$strip>;
+export declare const zTaskCostStage: z.ZodObject<{
+    workflowId: z.ZodString;
+    stageId: z.ZodString;
+    name: z.ZodString;
+    totals: z.ZodArray<z.ZodObject<{
+        amount: z.ZodString;
+        unit: z.ZodString;
+        source: z.ZodEnum<{
+            reported: "reported";
+            estimated: "estimated";
+        }>;
+    }, z.core.$strip>>;
+    visitCount: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+    visits: z.ZodArray<z.ZodObject<{
+        stageVersion: z.ZodCoercedBigInt<unknown>;
+        name: z.ZodString;
+        totals: z.ZodArray<z.ZodObject<{
+            amount: z.ZodString;
+            unit: z.ZodString;
+            source: z.ZodEnum<{
+                reported: "reported";
+                estimated: "estimated";
+            }>;
+        }, z.core.$strip>>;
+        runCount: z.ZodCoercedBigInt<unknown>;
+        coverage: z.ZodString;
+    }, z.core.$strip>>;
+    coverage: z.ZodString;
+}, z.core.$strip>;
+export declare const zTaskCostSummary: z.ZodObject<{
+    totals: z.ZodArray<z.ZodObject<{
+        amount: z.ZodString;
+        unit: z.ZodString;
+        source: z.ZodEnum<{
+            reported: "reported";
+            estimated: "estimated";
+        }>;
+    }, z.core.$strip>>;
+    stages: z.ZodArray<z.ZodObject<{
+        workflowId: z.ZodString;
+        stageId: z.ZodString;
+        name: z.ZodString;
+        totals: z.ZodArray<z.ZodObject<{
+            amount: z.ZodString;
+            unit: z.ZodString;
+            source: z.ZodEnum<{
+                reported: "reported";
+                estimated: "estimated";
+            }>;
+        }, z.core.$strip>>;
+        visitCount: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+        visits: z.ZodArray<z.ZodObject<{
+            stageVersion: z.ZodCoercedBigInt<unknown>;
+            name: z.ZodString;
+            totals: z.ZodArray<z.ZodObject<{
+                amount: z.ZodString;
+                unit: z.ZodString;
+                source: z.ZodEnum<{
+                    reported: "reported";
+                    estimated: "estimated";
+                }>;
+            }, z.core.$strip>>;
+            runCount: z.ZodCoercedBigInt<unknown>;
+            coverage: z.ZodString;
+        }, z.core.$strip>>;
+        coverage: z.ZodString;
+    }, z.core.$strip>>;
+    unattributed: z.ZodArray<z.ZodObject<{
+        amount: z.ZodString;
+        unit: z.ZodString;
+        source: z.ZodEnum<{
+            reported: "reported";
+            estimated: "estimated";
+        }>;
+    }, z.core.$strip>>;
+    coverage: z.ZodString;
+    provisional: z.ZodBoolean;
+    runCount: z.ZodCoercedBigInt<unknown>;
+    truncated: z.ZodBoolean;
+}, z.core.$strip>;
+export declare const zTaskCostVisitPage: z.ZodObject<{
+    visits: z.ZodArray<z.ZodObject<{
+        stageVersion: z.ZodCoercedBigInt<unknown>;
+        name: z.ZodString;
+        totals: z.ZodArray<z.ZodObject<{
+            amount: z.ZodString;
+            unit: z.ZodString;
+            source: z.ZodEnum<{
+                reported: "reported";
+                estimated: "estimated";
+            }>;
+        }, z.core.$strip>>;
+        runCount: z.ZodCoercedBigInt<unknown>;
+        coverage: z.ZodString;
+    }, z.core.$strip>>;
+    nextCursor: z.ZodOptional<z.ZodString>;
+}, z.core.$strip>;
+/**
+ * Native billable categories where known. Categories may overlap according to source semantics and must not be added without qualification.
+ */
+export declare const zTaskCostTokens: z.ZodObject<{
+    input: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+    output: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+    cacheRead: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+    cacheWrite: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+    reasoning: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+}, z.core.$strip>;
+export declare const zTaskCostRun: z.ZodObject<{
+    runId: z.ZodString;
+    taskSessionId: z.ZodString;
+    workflowId: z.ZodOptional<z.ZodString>;
+    stageId: z.ZodOptional<z.ZodString>;
+    stageVersion: z.ZodCoercedBigInt<unknown>;
+    stageName: z.ZodOptional<z.ZodString>;
+    attribution: z.ZodString;
+    runtime: z.ZodOptional<z.ZodString>;
+    provider: z.ZodOptional<z.ZodString>;
+    model: z.ZodOptional<z.ZodString>;
+    tokens: z.ZodOptional<z.ZodObject<{
+        input: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+        output: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+        cacheRead: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+        cacheWrite: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+        reasoning: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+    }, z.core.$strip>>;
+    totals: z.ZodArray<z.ZodObject<{
+        amount: z.ZodString;
+        unit: z.ZodString;
+        source: z.ZodEnum<{
+            reported: "reported";
+            estimated: "estimated";
+        }>;
+    }, z.core.$strip>>;
+    coverage: z.ZodString;
+    provisional: z.ZodBoolean;
+    createdAt: z.ZodISODateTime;
+}, z.core.$strip>;
+export declare const zTaskCostRunPage: z.ZodObject<{
+    runs: z.ZodArray<z.ZodObject<{
+        runId: z.ZodString;
+        taskSessionId: z.ZodString;
+        workflowId: z.ZodOptional<z.ZodString>;
+        stageId: z.ZodOptional<z.ZodString>;
+        stageVersion: z.ZodCoercedBigInt<unknown>;
+        stageName: z.ZodOptional<z.ZodString>;
+        attribution: z.ZodString;
+        runtime: z.ZodOptional<z.ZodString>;
+        provider: z.ZodOptional<z.ZodString>;
+        model: z.ZodOptional<z.ZodString>;
+        tokens: z.ZodOptional<z.ZodObject<{
+            input: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+            output: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+            cacheRead: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+            cacheWrite: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+            reasoning: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+        }, z.core.$strip>>;
+        totals: z.ZodArray<z.ZodObject<{
+            amount: z.ZodString;
+            unit: z.ZodString;
+            source: z.ZodEnum<{
+                reported: "reported";
+                estimated: "estimated";
+            }>;
+        }, z.core.$strip>>;
+        coverage: z.ZodString;
+        provisional: z.ZodBoolean;
+        createdAt: z.ZodISODateTime;
+    }, z.core.$strip>>;
+    nextCursor: z.ZodOptional<z.ZodString>;
+}, z.core.$strip>;
+export declare const zTaskCostValuation: z.ZodObject<{
+    source: z.ZodString;
+    amount: z.ZodOptional<z.ZodString>;
+    unit: z.ZodOptional<z.ZodString>;
+    rateVersion: z.ZodOptional<z.ZodString>;
+    effectiveDate: z.ZodOptional<z.ZodString>;
+    reference: z.ZodOptional<z.ZodString>;
+    inputs: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+    coverage: z.ZodString;
+    reason: z.ZodOptional<z.ZodString>;
+}, z.core.$strip>;
+export declare const zTaskCostObservation: z.ZodObject<{
+    id: z.ZodCoercedBigInt<unknown>;
+    runId: z.ZodOptional<z.ZodString>;
+    source: z.ZodString;
+    observationId: z.ZodString;
+    revision: z.ZodCoercedBigInt<unknown>;
+    payload: z.ZodRecord<z.ZodString, z.ZodUnknown>;
+    valuations: z.ZodArray<z.ZodObject<{
+        source: z.ZodString;
+        amount: z.ZodOptional<z.ZodString>;
+        unit: z.ZodOptional<z.ZodString>;
+        rateVersion: z.ZodOptional<z.ZodString>;
+        effectiveDate: z.ZodOptional<z.ZodString>;
+        reference: z.ZodOptional<z.ZodString>;
+        inputs: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+        coverage: z.ZodString;
+        reason: z.ZodOptional<z.ZodString>;
+    }, z.core.$strip>>;
+    coverage: z.ZodString;
+    reason: z.ZodOptional<z.ZodString>;
+}, z.core.$strip>;
+export declare const zTaskCostObservationPage: z.ZodObject<{
+    observations: z.ZodArray<z.ZodObject<{
+        id: z.ZodCoercedBigInt<unknown>;
+        runId: z.ZodOptional<z.ZodString>;
+        source: z.ZodString;
+        observationId: z.ZodString;
+        revision: z.ZodCoercedBigInt<unknown>;
+        payload: z.ZodRecord<z.ZodString, z.ZodUnknown>;
+        valuations: z.ZodArray<z.ZodObject<{
+            source: z.ZodString;
+            amount: z.ZodOptional<z.ZodString>;
+            unit: z.ZodOptional<z.ZodString>;
+            rateVersion: z.ZodOptional<z.ZodString>;
+            effectiveDate: z.ZodOptional<z.ZodString>;
+            reference: z.ZodOptional<z.ZodString>;
+            inputs: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+            coverage: z.ZodString;
+            reason: z.ZodOptional<z.ZodString>;
+        }, z.core.$strip>>;
+        coverage: z.ZodString;
+        reason: z.ZodOptional<z.ZodString>;
+    }, z.core.$strip>>;
+    nextCursor: z.ZodOptional<z.ZodString>;
+}, z.core.$strip>;
 export declare const zPlatformAdminOverview: z.ZodObject<{
     enabledUsers: z.ZodCoercedBigInt<unknown>;
     organizations: z.ZodCoercedBigInt<unknown>;
@@ -1058,6 +1306,181 @@ export declare const zTaskIntegration2: z.ZodObject<{
     labels: z.ZodOptional<z.ZodArray<z.ZodString>>;
     interval: z.ZodOptional<z.ZodString>;
     credential: z.ZodOptional<z.ZodString>;
+}, z.core.$strip>;
+export declare const zListTaskCostObservationsPath: z.ZodObject<{
+    orgID: z.ZodString;
+    workspaceID: z.ZodString;
+    taskID: z.ZodString;
+    runID: z.ZodString;
+}, z.core.$strip>;
+export declare const zListTaskCostObservationsQuery: z.ZodObject<{
+    after: z.ZodOptional<z.ZodString>;
+    limit: z.ZodDefault<z.ZodOptional<z.ZodInt>>;
+}, z.core.$strip>;
+/**
+ * Observation page
+ */
+export declare const zListTaskCostObservationsResponse: z.ZodObject<{
+    observations: z.ZodArray<z.ZodObject<{
+        id: z.ZodCoercedBigInt<unknown>;
+        runId: z.ZodOptional<z.ZodString>;
+        source: z.ZodString;
+        observationId: z.ZodString;
+        revision: z.ZodCoercedBigInt<unknown>;
+        payload: z.ZodRecord<z.ZodString, z.ZodUnknown>;
+        valuations: z.ZodArray<z.ZodObject<{
+            source: z.ZodString;
+            amount: z.ZodOptional<z.ZodString>;
+            unit: z.ZodOptional<z.ZodString>;
+            rateVersion: z.ZodOptional<z.ZodString>;
+            effectiveDate: z.ZodOptional<z.ZodString>;
+            reference: z.ZodOptional<z.ZodString>;
+            inputs: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodUnknown>>;
+            coverage: z.ZodString;
+            reason: z.ZodOptional<z.ZodString>;
+        }, z.core.$strip>>;
+        coverage: z.ZodString;
+        reason: z.ZodOptional<z.ZodString>;
+    }, z.core.$strip>>;
+    nextCursor: z.ZodOptional<z.ZodString>;
+}, z.core.$strip>;
+export declare const zGetTaskCostsPath: z.ZodObject<{
+    orgID: z.ZodString;
+    workspaceID: z.ZodString;
+    taskID: z.ZodString;
+}, z.core.$strip>;
+export declare const zGetTaskCostsQuery: z.ZodObject<{
+    includeVisits: z.ZodDefault<z.ZodOptional<z.ZodBoolean>>;
+}, z.core.$strip>;
+/**
+ * Task cost summary
+ */
+export declare const zGetTaskCostsResponse: z.ZodObject<{
+    totals: z.ZodArray<z.ZodObject<{
+        amount: z.ZodString;
+        unit: z.ZodString;
+        source: z.ZodEnum<{
+            reported: "reported";
+            estimated: "estimated";
+        }>;
+    }, z.core.$strip>>;
+    stages: z.ZodArray<z.ZodObject<{
+        workflowId: z.ZodString;
+        stageId: z.ZodString;
+        name: z.ZodString;
+        totals: z.ZodArray<z.ZodObject<{
+            amount: z.ZodString;
+            unit: z.ZodString;
+            source: z.ZodEnum<{
+                reported: "reported";
+                estimated: "estimated";
+            }>;
+        }, z.core.$strip>>;
+        visitCount: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+        visits: z.ZodArray<z.ZodObject<{
+            stageVersion: z.ZodCoercedBigInt<unknown>;
+            name: z.ZodString;
+            totals: z.ZodArray<z.ZodObject<{
+                amount: z.ZodString;
+                unit: z.ZodString;
+                source: z.ZodEnum<{
+                    reported: "reported";
+                    estimated: "estimated";
+                }>;
+            }, z.core.$strip>>;
+            runCount: z.ZodCoercedBigInt<unknown>;
+            coverage: z.ZodString;
+        }, z.core.$strip>>;
+        coverage: z.ZodString;
+    }, z.core.$strip>>;
+    unattributed: z.ZodArray<z.ZodObject<{
+        amount: z.ZodString;
+        unit: z.ZodString;
+        source: z.ZodEnum<{
+            reported: "reported";
+            estimated: "estimated";
+        }>;
+    }, z.core.$strip>>;
+    coverage: z.ZodString;
+    provisional: z.ZodBoolean;
+    runCount: z.ZodCoercedBigInt<unknown>;
+    truncated: z.ZodBoolean;
+}, z.core.$strip>;
+export declare const zListTaskCostVisitsPath: z.ZodObject<{
+    orgID: z.ZodString;
+    workspaceID: z.ZodString;
+    taskID: z.ZodString;
+}, z.core.$strip>;
+export declare const zListTaskCostVisitsQuery: z.ZodObject<{
+    workflowId: z.ZodString;
+    stageId: z.ZodString;
+    after: z.ZodOptional<z.ZodString>;
+    limit: z.ZodDefault<z.ZodOptional<z.ZodInt>>;
+}, z.core.$strip>;
+/**
+ * Visit page
+ */
+export declare const zListTaskCostVisitsResponse: z.ZodObject<{
+    visits: z.ZodArray<z.ZodObject<{
+        stageVersion: z.ZodCoercedBigInt<unknown>;
+        name: z.ZodString;
+        totals: z.ZodArray<z.ZodObject<{
+            amount: z.ZodString;
+            unit: z.ZodString;
+            source: z.ZodEnum<{
+                reported: "reported";
+                estimated: "estimated";
+            }>;
+        }, z.core.$strip>>;
+        runCount: z.ZodCoercedBigInt<unknown>;
+        coverage: z.ZodString;
+    }, z.core.$strip>>;
+    nextCursor: z.ZodOptional<z.ZodString>;
+}, z.core.$strip>;
+export declare const zListTaskCostRunsPath: z.ZodObject<{
+    orgID: z.ZodString;
+    workspaceID: z.ZodString;
+    taskID: z.ZodString;
+}, z.core.$strip>;
+export declare const zListTaskCostRunsQuery: z.ZodObject<{
+    after: z.ZodOptional<z.ZodString>;
+    limit: z.ZodDefault<z.ZodOptional<z.ZodInt>>;
+}, z.core.$strip>;
+/**
+ * Run cost page
+ */
+export declare const zListTaskCostRunsResponse: z.ZodObject<{
+    runs: z.ZodArray<z.ZodObject<{
+        runId: z.ZodString;
+        taskSessionId: z.ZodString;
+        workflowId: z.ZodOptional<z.ZodString>;
+        stageId: z.ZodOptional<z.ZodString>;
+        stageVersion: z.ZodCoercedBigInt<unknown>;
+        stageName: z.ZodOptional<z.ZodString>;
+        attribution: z.ZodString;
+        runtime: z.ZodOptional<z.ZodString>;
+        provider: z.ZodOptional<z.ZodString>;
+        model: z.ZodOptional<z.ZodString>;
+        tokens: z.ZodOptional<z.ZodObject<{
+            input: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+            output: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+            cacheRead: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+            cacheWrite: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+            reasoning: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
+        }, z.core.$strip>>;
+        totals: z.ZodArray<z.ZodObject<{
+            amount: z.ZodString;
+            unit: z.ZodString;
+            source: z.ZodEnum<{
+                reported: "reported";
+                estimated: "estimated";
+            }>;
+        }, z.core.$strip>>;
+        coverage: z.ZodString;
+        provisional: z.ZodBoolean;
+        createdAt: z.ZodISODateTime;
+    }, z.core.$strip>>;
+    nextCursor: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
 export declare const zStopTaskEditorPath: z.ZodObject<{
     orgID: z.ZodString;

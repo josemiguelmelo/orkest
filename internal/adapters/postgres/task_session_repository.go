@@ -148,6 +148,9 @@ func (r *AgentLaunchPostgresRepository) ReserveSessionRun(ctx context.Context, c
 	if err := q.InsertAgentLaunch(ctx, sqlc.InsertAgentLaunchParams{ExecutionImage: config.ExecutionImage, RunID: config.RunID, OrganizationID: config.OrganizationID, WorkspaceID: config.WorkspaceID, TaskID: config.TaskID, TaskSessionID: pgtype.Text{String: config.TaskSessionID, Valid: true}, Status: string(orchestrationmodel.LaunchStarting)}); err != nil {
 		return err
 	}
+	if err := q.SnapshotTaskRunCostAttribution(ctx, sqlc.SnapshotTaskRunCostAttributionParams{RunID: config.RunID, CommandID: config.InitialCommandID}); err != nil {
+		return fmt.Errorf("snapshot run cost attribution: %w", err)
+	}
 	if err := q.BindWorkflowRun(ctx, sqlc.BindWorkflowRunParams{WorkspaceID: config.WorkspaceID, ID: config.TaskID, WorkflowRunID: pgtype.Text{String: config.RunID, Valid: true}}); err != nil {
 		return err
 	}

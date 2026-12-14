@@ -39,12 +39,14 @@ function setup(role: 'member' | 'viewer') {
 }
 it('keeps creation and execution unavailable to viewers', async () => {
   setup('viewer');
-  await screen.findByText('No scheduled jobs');
-  expect(screen.queryByRole('button', { name: 'New scheduled job' })).not.toBeInTheDocument();
+  await screen.findByText('No scheduled jobs yet');
+  expect(
+    screen.queryByRole('button', { name: /New scheduled job|Create your first job/i }),
+  ).not.toBeInTheDocument();
 });
 it('creates repeatable work without a workflow selector', async () => {
   setup('member');
-  await userEvent.click(await screen.findByRole('button', { name: 'New scheduled job' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Create your first job' }));
   expect(screen.getByLabelText('Instructions')).toBeInTheDocument();
   expect(screen.getByLabelText('Repository scope')).toBeInTheDocument();
   expect(screen.queryByLabelText(/workflow/i)).not.toBeInTheDocument();
@@ -75,7 +77,7 @@ it('strips server metadata from edit and pause payloads', () => {
 it('saves a job definition without board-task fields', async () => {
   api.createScheduledJob.mockResolvedValue({ data: {} });
   setup('member');
-  await userEvent.click(await screen.findByRole('button', { name: 'New scheduled job' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Create your first job' }));
   await userEvent.type(screen.getByLabelText('Name'), 'Daily review');
   await userEvent.type(screen.getByLabelText('Instructions'), 'Review all repositories');
   await userEvent.selectOptions(screen.getByLabelText('Agent'), 'agent');

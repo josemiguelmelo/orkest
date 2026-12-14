@@ -616,6 +616,7 @@ components:
               session_restored,
               runtime_stopped,
               update,
+              usage_observed,
               question_requested,
               question_answered,
               question_cancelled,
@@ -640,6 +641,7 @@ components:
         permission: { $ref: "#/components/schemas/Permission" }
         question: {$ref: "#/components/schemas/Question"}
         questionResponse: {$ref: "#/components/schemas/QuestionResponse"}
+        usage: {$ref: "#/components/schemas/UsageObservation"}
         update:
           type: object
           required: [kind]
@@ -678,3 +680,44 @@ components:
         type: { enum: [ready, event] }
         info: { $ref: "#/components/schemas/Info" }
         event: { $ref: "#/components/schemas/ConversationEvent" }
+
+    UsageObservation:
+      type: object
+      required: [source, observationId, revision, scope, semantics, nativeSessionId, runtime, observedAt, completeness]
+      properties:
+        source: {type: string}
+        observationId: {type: string}
+        revision: {type: integer, format: int64, minimum: 0}
+        sourceSequence: {type: integer, format: int64, minimum: 0}
+        scope: {type: string, enum: [request, session]}
+        epoch: {type: string}
+        semantics: {type: string, enum: [delta, cumulative]}
+        originRunId: {type: string}
+        originCommandId: {type: string}
+        nativeSessionId: {type: string}
+        runtime: {type: string}
+        runtimeVersion: {type: string}
+        provider: {type: string}
+        model: {type: string}
+        observedAt: {type: string, format: date-time}
+        replay: {type: boolean}
+        baselineKnown: {type: boolean}
+        completeness: {type: string, enum: [complete, partial, unavailable]}
+        reason: {type: string}
+        amount: {type: string, description: Exact decimal reported amount; absent means unknown}
+        unit: {type: string, description: Currency code or nonmonetary unit; never convert implicitly}
+        contextUsed: {type: integer, format: int64}
+        contextSize: {type: integer, format: int64}
+        tokenSemantics: {type: string}
+        pricingTier: {type: string}
+        cacheWriteTtl: {type: string}
+        billingMode: {type: string}
+        tokens:
+          type: object
+          description: Optional native counts; pricing requires verified bucket inclusion semantics.
+          properties:
+            input: {type: integer, format: int64, minimum: 0}
+            output: {type: integer, format: int64, minimum: 0}
+            cacheRead: {type: integer, format: int64, minimum: 0}
+            cacheWrite: {type: integer, format: int64, minimum: 0}
+            reasoning: {type: integer, format: int64, minimum: 0}

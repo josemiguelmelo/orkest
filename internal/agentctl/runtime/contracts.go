@@ -56,3 +56,9 @@ type PromptObserver struct {
 	Update     func(interaction.Update) error
 	Permission func(context.Context, interaction.Permission) (string, error)
 }
+
+// UsageRuntimeHost installs the durable sink before session creation or restore.
+// Legacy hosts without this optional interface remain usable with unavailable usage.
+type UsageRuntimeHost interface {
+	StartWithUsage(context.Context, configmodel.RuntimeConfig, bool, func(interaction.UsageObservation) error) (RuntimeSession, error)
+}

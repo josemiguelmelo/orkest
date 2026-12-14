@@ -77,6 +77,12 @@ func testWorkflowMigrationRoundTrip(t *testing.T, ctx context.Context, pool *pgx
 	if _, err = tx.Exec(ctx, "SET CONSTRAINTS ALL IMMEDIATE"); err != nil {
 		t.Fatal(err)
 	}
+	// This fixture verifies the 0035/0036 round trip, not downgrading the
+	// current schema out of order. Remove the later admission dependency in
+	// this rolled-back transaction before exercising those historical scripts.
+	if _, err = tx.Exec(ctx, "DROP TABLE workflow_stage_integration_admissions"); err != nil {
+		t.Fatal(err)
+	}
 
 	if _, err = tx.Exec(ctx, `INSERT INTO workflow_stages(workspace_id,workflow_id,id,position,name) VALUES('migration-workspace','migration-workspace','custom',4,'Custom'); UPDATE tasks SET status='custom' WHERE id='migration-task'; INSERT INTO task_integrations(id,workspace_id,workflow_id,provider,name,encrypted_credential) VALUES('migration-integration','migration-workspace','migration-workspace','github_cloud','Migration','test'); SET CONSTRAINTS ALL IMMEDIATE;`); err != nil {
 		t.Fatal(err)

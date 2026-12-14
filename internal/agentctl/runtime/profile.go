@@ -2,6 +2,7 @@ package runtime
 
 import (
 	configmodel "github.com/josemiguelmelo/orkest/internal/agentctl/config/model"
+	"github.com/josemiguelmelo/orkest/internal/agentctl/interaction"
 	coreruntime "github.com/josemiguelmelo/orkest/internal/contracts/runtimecatalog"
 )
 
@@ -59,4 +60,10 @@ type RuntimeProfile interface {
 	BuildProvisioningPlan(ResolvedRuntimeSettings, ProvisioningPaths) (ProvisioningPlan, error)
 	NativeSessionMode(ResolvedRuntimeSettings) string
 	ProtocolSessionOptions(ResolvedRuntimeSettings, ProvisioningPaths) ProtocolSessionOptions
+}
+
+// UsageProfile qualifies native source semantics for one pinned runtime adapter.
+// A profile must not infer a pricing tier or billing mode from authentication.
+type UsageProfile interface {
+	QualifyUsage(*interaction.UsageObservation)
 }
