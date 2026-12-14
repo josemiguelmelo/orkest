@@ -27,6 +27,7 @@ type serverConfiguration struct {
 	AgentctlCodexImage                                                  string
 	AgentctlGitHubCopilotImage                                          string
 	AgentctlKiroImage                                                   string
+	PrebuiltExecutionImages                                             bool
 	ExecutionImageRepository                                            string
 	Executor                                                            string
 	AgentctlNetwork                                                     string
@@ -64,6 +65,7 @@ func loadServerConfiguration() serverConfiguration {
 		AgentctlCodexImage:           os.Getenv("AGENTCTL_CODEX_IMAGE"),
 		AgentctlGitHubCopilotImage:   os.Getenv("AGENTCTL_GITHUB_COPILOT_IMAGE"),
 		AgentctlKiroImage:            os.Getenv("AGENTCTL_KIRO_IMAGE"),
+		PrebuiltExecutionImages:      strings.EqualFold(strings.TrimSpace(os.Getenv("ORKEST_PREBUILT_EXECUTION_IMAGES")), "true"),
 		ExecutionImageRepository:     os.Getenv("ORKEST_EXECUTION_IMAGE_REPOSITORY"),
 		Executor:                     os.Getenv("ORKEST_EXECUTOR"),
 		AgentctlNetwork:              os.Getenv("ORKEST_AGENTCTL_NETWORK"),

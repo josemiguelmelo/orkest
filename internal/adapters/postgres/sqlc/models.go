@@ -132,6 +132,7 @@ type ExecutionProfile struct {
 	BuildError     string             `json:"build_error"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
+	PrebuiltImage  string             `json:"prebuilt_image"`
 }
 
 type ExecutionProfileBuild struct {
@@ -152,6 +153,8 @@ type ExecutionProfileBuild struct {
 	Owner             string             `json:"owner"`
 	LeaseUntil        pgtype.Timestamptz `json:"lease_until"`
 	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	PrebuiltImage     string             `json:"prebuilt_image"`
+	ResolvedPrebuilt  string             `json:"resolved_prebuilt"`
 }
 
 type LocalCredential struct {

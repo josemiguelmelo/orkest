@@ -500,6 +500,9 @@ export declare const zTaskRunEvent: z.ZodObject<{
     sequence: z.ZodInt;
     payload: z.ZodRecord<z.ZodString, z.ZodUnknown>;
 }, z.core.$strip>;
+/**
+ * Supply exactly one image reference matching the image source.
+ */
 export declare const zExecutionProfileInput: z.ZodObject<{
     name: z.ZodString;
     description: z.ZodString;
@@ -510,7 +513,12 @@ export declare const zExecutionProfileInput: z.ZodObject<{
         "github-copilot": "github-copilot";
         kiro: "kiro";
     }>;
-    toolchainImage: z.ZodString;
+    imageSource: z.ZodOptional<z.ZodEnum<{
+        prebuilt: "prebuilt";
+        toolchain: "toolchain";
+    }>>;
+    prebuiltImage: z.ZodOptional<z.ZodString>;
+    toolchainImage: z.ZodOptional<z.ZodString>;
     generation: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
 }, z.core.$strip>;
 export declare const zExecutionProfile: z.ZodIntersection<z.ZodObject<{
@@ -523,11 +531,20 @@ export declare const zExecutionProfile: z.ZodIntersection<z.ZodObject<{
         "github-copilot": "github-copilot";
         kiro: "kiro";
     }>;
-    toolchainImage: z.ZodString;
+    imageSource: z.ZodOptional<z.ZodEnum<{
+        prebuilt: "prebuilt";
+        toolchain: "toolchain";
+    }>>;
+    prebuiltImage: z.ZodOptional<z.ZodString>;
+    toolchainImage: z.ZodOptional<z.ZodString>;
     generation: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
 }, z.core.$strip>, z.ZodObject<{
     id: z.ZodString;
     workspaceId: z.ZodString;
+    imageSource: z.ZodEnum<{
+        prebuilt: "prebuilt";
+        toolchain: "toolchain";
+    }>;
     generation: z.ZodCoercedBigInt<unknown>;
     status: z.ZodString;
     executionImage: z.ZodString;
@@ -547,7 +564,13 @@ export declare const zExecutionProfileBuild: z.ZodObject<{
         "github-copilot": "github-copilot";
         kiro: "kiro";
     }>;
-    toolchainImage: z.ZodString;
+    imageSource: z.ZodEnum<{
+        prebuilt: "prebuilt";
+        toolchain: "toolchain";
+    }>;
+    prebuiltImage: z.ZodOptional<z.ZodString>;
+    resolvedPrebuilt: z.ZodOptional<z.ZodString>;
+    toolchainImage: z.ZodOptional<z.ZodString>;
     baseImage: z.ZodString;
     runtimeVersion: z.ZodOptional<z.ZodString>;
     resolvedToolchain: z.ZodOptional<z.ZodString>;
@@ -1406,11 +1429,20 @@ export declare const zListExecutionProfilesResponse: z.ZodArray<z.ZodIntersectio
         "github-copilot": "github-copilot";
         kiro: "kiro";
     }>;
-    toolchainImage: z.ZodString;
+    imageSource: z.ZodOptional<z.ZodEnum<{
+        prebuilt: "prebuilt";
+        toolchain: "toolchain";
+    }>>;
+    prebuiltImage: z.ZodOptional<z.ZodString>;
+    toolchainImage: z.ZodOptional<z.ZodString>;
     generation: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
 }, z.core.$strip>, z.ZodObject<{
     id: z.ZodString;
     workspaceId: z.ZodString;
+    imageSource: z.ZodEnum<{
+        prebuilt: "prebuilt";
+        toolchain: "toolchain";
+    }>;
     generation: z.ZodCoercedBigInt<unknown>;
     status: z.ZodString;
     executionImage: z.ZodString;
@@ -1428,7 +1460,12 @@ export declare const zCreateExecutionProfileBody: z.ZodObject<{
         "github-copilot": "github-copilot";
         kiro: "kiro";
     }>;
-    toolchainImage: z.ZodString;
+    imageSource: z.ZodOptional<z.ZodEnum<{
+        prebuilt: "prebuilt";
+        toolchain: "toolchain";
+    }>>;
+    prebuiltImage: z.ZodOptional<z.ZodString>;
+    toolchainImage: z.ZodOptional<z.ZodString>;
     generation: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
 }, z.core.$strip>;
 export declare const zCreateExecutionProfilePath: z.ZodObject<{
@@ -1448,11 +1485,20 @@ export declare const zCreateExecutionProfileResponse: z.ZodIntersection<z.ZodObj
         "github-copilot": "github-copilot";
         kiro: "kiro";
     }>;
-    toolchainImage: z.ZodString;
+    imageSource: z.ZodOptional<z.ZodEnum<{
+        prebuilt: "prebuilt";
+        toolchain: "toolchain";
+    }>>;
+    prebuiltImage: z.ZodOptional<z.ZodString>;
+    toolchainImage: z.ZodOptional<z.ZodString>;
     generation: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
 }, z.core.$strip>, z.ZodObject<{
     id: z.ZodString;
     workspaceId: z.ZodString;
+    imageSource: z.ZodEnum<{
+        prebuilt: "prebuilt";
+        toolchain: "toolchain";
+    }>;
     generation: z.ZodCoercedBigInt<unknown>;
     status: z.ZodString;
     executionImage: z.ZodString;
@@ -1470,7 +1516,12 @@ export declare const zUpdateExecutionProfileBody: z.ZodObject<{
         "github-copilot": "github-copilot";
         kiro: "kiro";
     }>;
-    toolchainImage: z.ZodString;
+    imageSource: z.ZodOptional<z.ZodEnum<{
+        prebuilt: "prebuilt";
+        toolchain: "toolchain";
+    }>>;
+    prebuiltImage: z.ZodOptional<z.ZodString>;
+    toolchainImage: z.ZodOptional<z.ZodString>;
     generation: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
 }, z.core.$strip>;
 export declare const zUpdateExecutionProfilePath: z.ZodObject<{
@@ -1491,11 +1542,20 @@ export declare const zUpdateExecutionProfileResponse: z.ZodIntersection<z.ZodObj
         "github-copilot": "github-copilot";
         kiro: "kiro";
     }>;
-    toolchainImage: z.ZodString;
+    imageSource: z.ZodOptional<z.ZodEnum<{
+        prebuilt: "prebuilt";
+        toolchain: "toolchain";
+    }>>;
+    prebuiltImage: z.ZodOptional<z.ZodString>;
+    toolchainImage: z.ZodOptional<z.ZodString>;
     generation: z.ZodOptional<z.ZodCoercedBigInt<unknown>>;
 }, z.core.$strip>, z.ZodObject<{
     id: z.ZodString;
     workspaceId: z.ZodString;
+    imageSource: z.ZodEnum<{
+        prebuilt: "prebuilt";
+        toolchain: "toolchain";
+    }>;
     generation: z.ZodCoercedBigInt<unknown>;
     status: z.ZodString;
     executionImage: z.ZodString;
@@ -1523,7 +1583,13 @@ export declare const zListExecutionProfileBuildsResponse: z.ZodArray<z.ZodObject
         "github-copilot": "github-copilot";
         kiro: "kiro";
     }>;
-    toolchainImage: z.ZodString;
+    imageSource: z.ZodEnum<{
+        prebuilt: "prebuilt";
+        toolchain: "toolchain";
+    }>;
+    prebuiltImage: z.ZodOptional<z.ZodString>;
+    resolvedPrebuilt: z.ZodOptional<z.ZodString>;
+    toolchainImage: z.ZodOptional<z.ZodString>;
     baseImage: z.ZodString;
     runtimeVersion: z.ZodOptional<z.ZodString>;
     resolvedToolchain: z.ZodOptional<z.ZodString>;

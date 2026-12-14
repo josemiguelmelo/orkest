@@ -28,7 +28,7 @@ func testExecutionProfiles(t *testing.T, db *PostgresDatabase, ws string) {
 	claims := []executionprofilemodel.Build{}
 	for range 8 {
 		wg.Go(func() {
-			build, ok, err := r.Claim(ctx, "worker")
+			build, ok, err := r.Claim(ctx, "worker", true, true)
 			if err != nil {
 				t.Error(err)
 			}
@@ -45,6 +45,7 @@ func testExecutionProfiles(t *testing.T, db *PostgresDatabase, ws string) {
 	}
 	p.Generation = saved.Generation
 	p.ToolchainImage = "example.com/java:22"
+	b.ToolchainImage = p.ToolchainImage
 	b.ID = ws + "-build-2"
 	updated, err := r.Save(ctx, p, b, false)
 	if err != nil {
@@ -60,7 +61,7 @@ func testExecutionProfiles(t *testing.T, db *PostgresDatabase, ws string) {
 	if err != nil || current.ExecutionImage != "" || current.Generation != updated.Generation {
 		t.Fatal("stale artifact promoted", current, err)
 	}
-	next, ok, err := r.Claim(ctx, "new-worker")
+	next, ok, err := r.Claim(ctx, "new-worker", true, true)
 	if err != nil || !ok {
 		t.Fatal("missing new attempt", err)
 	}
@@ -72,12 +73,21 @@ func testExecutionProfiles(t *testing.T, db *PostgresDatabase, ws string) {
 		t.Fatal("artifact not promoted", err)
 	}
 	p.Generation = updated.Generation
-	b.ID = ws + "-build-3"
+	p.ToolchainImage = ""
+	p.PrebuiltImage = "example.com/java-agentctl:21"
+	b = executionprofilemodel.Build{ID: ws + "-build-3", Runtime: p.Runtime, RuntimeVersion: b.RuntimeVersion, PrebuiltImage: p.PrebuiltImage}
 	if _, err = r.Save(ctx, p, b, false); err != nil {
 		t.Fatal(err)
 	}
-	failed, _, err := r.Claim(ctx, "failed-worker")
-	if err != nil {
+	if _, ok, err = r.Claim(ctx, "compose-only", true, false); err != nil || ok {
+		t.Fatal("composition worker claimed prebuilt validation", err)
+	}
+	failed, ok, err := r.Claim(ctx, "failed-worker", false, true)
+	if err != nil || !ok || failed.ImageSource != "prebuilt" || failed.PrebuiltImage != p.PrebuiltImage {
+		t.Fatal("missing prebuilt attempt", failed, err)
+	}
+	failed.ResolvedPrebuilt = "example.com/java-agentctl@sha256:prebuilt"
+	if err = r.PinInputs(ctx, failed); err != nil {
 		t.Fatal(err)
 	}
 	if err = r.Finish(ctx, failed, "failed", "", "build failed"); err != nil {
@@ -86,5 +96,9 @@ func testExecutionProfiles(t *testing.T, db *PostgresDatabase, ws string) {
 	current, err = r.Get(ctx, ws, p.ID)
 	if err != nil || current.ExecutionImage != "example.com/output@sha256:new" {
 		t.Fatal("failed update removed previous image", err)
+	}
+	history, err := r.Builds(ctx, ws, p.ID)
+	if err != nil || len(history) != 3 || history[0].ResolvedPrebuilt != failed.ResolvedPrebuilt {
+		t.Fatal("missing pinned prebuilt provenance", history, err)
 	}
 }

@@ -57,7 +57,40 @@ func TestExecutionProfileMigration(t *testing.T) {
 	if _, err = pool.Exec(ctx, up); err != nil {
 		t.Fatal(err)
 	}
-	testExecutionProfiles(t, &PostgresDatabase{pool: pool}, "workspace")
+	_, err = pool.Exec(ctx, `
+		INSERT INTO execution_profiles(id,workspace_id,name,description,runtime,toolchain_image,execution_image)
+		VALUES ('legacy','workspace','Legacy','','opencode','example.com/legacy:1','example.com/output@sha256:old');
+		INSERT INTO execution_profile_builds(id,workspace_id,profile_id,generation,runtime,toolchain_image,base_image,destination,runtime_version)
+		VALUES ('legacy-build','workspace','legacy',1,'opencode','example.com/legacy:1','base','destination','version');
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err = migrations.FS.ReadFile("0057_prebuilt_execution_images.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	prebuiltUp, prebuiltDown, ok := strings.Cut(string(source), "-- +goose Down")
+	if !ok {
+		t.Fatal("missing prebuilt rollback")
+	}
+	if _, err = pool.Exec(ctx, prebuiltUp); err != nil {
+		t.Fatal(err)
+	}
+	db := &PostgresDatabase{pool: pool}
+	repo := NewExecutionProfileRepository(db)
+	legacy, err := repo.Get(ctx, "workspace", "legacy")
+	if err != nil || legacy.ImageSource != "toolchain" || legacy.ExecutionImage != "example.com/output@sha256:old" {
+		t.Fatalf("legacy profile changed: %+v, %v", legacy, err)
+	}
+	attempt, claimed, err := repo.Claim(ctx, "legacy-reader", true, false)
+	if err != nil || !claimed || attempt.ID != "legacy-build" || attempt.ImageSource != "toolchain" {
+		t.Fatalf("legacy attempt not claimable: %+v, %v", attempt, err)
+	}
+	testExecutionProfiles(t, db, "workspace")
+	if _, err = pool.Exec(ctx, prebuiltDown); err == nil {
+		t.Fatal("prebuilt rollback accepted with prebuilt history")
+	}
 	if _, err = pool.Exec(ctx, down); err != nil {
 		t.Fatal("rollback", err)
 	}

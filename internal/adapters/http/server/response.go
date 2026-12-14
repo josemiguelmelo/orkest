@@ -42,6 +42,8 @@ func respondError(w http.ResponseWriter, err error) {
 	var integrationConfigurationError *taskintegration.ConfigurationError
 	var codingProviderError *coderepositorymodel.ProviderError
 	switch {
+	case errors.Is(err, executionprofile.ErrPrebuiltNotConfigured):
+		status, code = http.StatusServiceUnavailable, "prebuilt_execution_images_not_configured"
 	case errors.Is(err, executionprofile.ErrNotConfigured):
 		status, code = http.StatusServiceUnavailable, "execution_images_not_configured"
 	case errors.Is(err, secretbox.ErrKeyUnavailable):

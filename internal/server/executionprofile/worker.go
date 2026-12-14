@@ -14,15 +14,16 @@ import (
 type ExecutionProfileWorker struct {
 	profileRepository ExecutionProfileRepository
 	builder           Builder
+	validator         PrebuiltValidator
 	logger            *slog.Logger
 	workers           int
 }
 
-func NewExecutionProfileWorker(profileRepository ExecutionProfileRepository, builder Builder, logger *slog.Logger, workers int) *ExecutionProfileWorker {
+func NewExecutionProfileWorker(profileRepository ExecutionProfileRepository, builder Builder, validator PrebuiltValidator, logger *slog.Logger, workers int) *ExecutionProfileWorker {
 	if workers < 1 {
 		workers = 1
 	}
-	return &ExecutionProfileWorker{profileRepository: profileRepository, builder: builder, logger: logger, workers: workers}
+	return &ExecutionProfileWorker{profileRepository: profileRepository, builder: builder, validator: validator, logger: logger, workers: workers}
 }
 
 func (w *ExecutionProfileWorker) Run(ctx context.Context) {
@@ -61,7 +62,7 @@ func (w *ExecutionProfileWorker) process(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	b, ok, err := w.profileRepository.Claim(ctx, owner)
+	b, ok, err := w.profileRepository.Claim(ctx, owner, w.builder != nil, w.validator != nil)
 	if err != nil || !ok {
 		return err
 	}
@@ -91,7 +92,10 @@ func (w *ExecutionProfileWorker) process(ctx context.Context) error {
 	}()
 	var image string
 	stage := "resolve_inputs"
-	if b.Status == "reconciling" {
+	if b.PrebuiltImage != "" {
+		stage = "validate_prebuilt_image"
+		image, err = w.preparePrebuilt(buildCtx, b)
+	} else if b.Status == "reconciling" {
 		stage = "reconcile_registry_artifact"
 		image, err = w.builder.Reconcile(buildCtx, b)
 	} else {
@@ -114,7 +118,12 @@ func (w *ExecutionProfileWorker) process(ctx context.Context) error {
 	status, diagnostic := "ready", ""
 	if err != nil {
 		status, diagnostic = "failed", "Image composition failed; verify input compatibility and registry access."
-		if buildCtx.Err() != nil || b.Status == "reconciling" {
+		if b.PrebuiltImage != "" {
+			diagnostic = "Image validation failed; verify runtime compatibility and registry access."
+			if buildCtx.Err() != nil {
+				status, diagnostic = "interrupted", "Image validation was interrupted; save the profile to retry."
+			}
+		} else if buildCtx.Err() != nil || b.Status == "reconciling" {
 			status, diagnostic = "interrupted", "Build outcome is uncertain; reconcile registry state before explicit retry."
 		}
 		failureStage, safeMessage := SafeFailure(err)
@@ -136,4 +145,21 @@ func (w *ExecutionProfileWorker) process(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+func (w *ExecutionProfileWorker) preparePrebuilt(ctx context.Context, b executionprofilemodel.Build) (string, error) {
+	if b.ResolvedPrebuilt == "" {
+		digest, err := w.validator.ResolvePrebuilt(ctx, b)
+		if err != nil {
+			return "", err
+		}
+		b.ResolvedPrebuilt = digest
+		if err := w.profileRepository.PinInputs(ctx, b); err != nil {
+			return "", Failure("persist_resolved_image", "Could not persist the resolved image digest.", err)
+		}
+	}
+	if err := w.validator.ValidatePrebuilt(ctx, b); err != nil {
+		return "", err
+	}
+	return b.ResolvedPrebuilt, nil
 }

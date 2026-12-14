@@ -1,4 +1,4 @@
-# Operate execution image builds
+# Operate execution profile images
 
 Deployment setup for [execution profiles](../guides/execution-profiles.md).
 
@@ -6,14 +6,16 @@ Deployment setup for [execution profiles](../guides/execution-profiles.md).
 
 | Setting | Effect |
 | --- | --- |
+| `ORKEST_PREBUILT_EXECUTION_IMAGES` | Allow validation of published prebuilt images for Docker execution. Set to `true` for trusted deployments. The supplied Compose configuration defaults to `true`. |
 | `ORKEST_EXECUTION_IMAGE_REPOSITORY` | Registry repository without tag, e.g. `registry.example.com/team/orkest-execution`; unset disables builds |
-| `ORKEST_EXECUTION_PROFILE_BUILD_WORKERS` | Concurrent builds per platform process; default `1`; invalid/nonpositive values use default |
+| `ORKEST_EXECUTION_PROFILE_BUILD_WORKERS` | Concurrent image attempts per platform process; default `1`; invalid/nonpositive values use default |
 | `ORKEST_IMAGE_BUILDER` | `buildkit` (default) or `docker` |
 | `ORKEST_BUILDCTL_BINARY`, `ORKEST_BUILDKIT_ADDR` | buildctl executable and compatible daemon |
 | `ORKEST_DOCKER_REGISTRY_HOST`, `ORKEST_BUILDKIT_REGISTRY_HOST` | Optional registry host mapping when the Docker and BuildKit daemons reach the same registry through different addresses |
 | `ORKEST_BUILDKIT_TLS_CA`, `ORKEST_BUILDKIT_TLS_CERT`, `ORKEST_BUILDKIT_TLS_KEY` | Optional mTLS |
 | `ORKEST_BUILDKIT_DAEMONLESS=true` | Bundled `buildctl-daemonless.sh` starts rootless BuildKit per build inside platform container |
 
+- Prebuilt profiles use Docker and registry pull credentials. The builder and output repository are required only for toolchain composition.
 - BuildKit is pinned to v0.34.1. Docker mode needs only Docker CLI/daemon, no buildctl/separate BuildKit.
 - Daemonless uses platform-container network/filesystem, with no separate daemon or
   persistent cache. Allow required user-namespace/mount operations; see [rootless requirements](https://github.com/moby/buildkit/blob/v0.34.1/docs/rootless.md#containerized-deployment).
@@ -32,7 +34,7 @@ Deployment setup for [execution profiles](../guides/execution-profiles.md).
   no automatic pruning.
 - Trusted self-hosted builds execute source `ONBUILD` hooks/installers with network
   access. Contexts exclude task checkouts/workspace secrets.
-- Validation: no network/Docker socket; resource limits and temporary mounts.
+- Validation runs image code with no network or Docker socket, resource limits, and temporary mounts. Prebuilt images provide the agentctl binary that runs during tasks, so enable this mode only where workspace administrators select trusted images.
   Hostile tenants require a separate builder environment.
 
 See [leases/validation/recovery](../development/image-builds.md), [testing](../development/testing.md),

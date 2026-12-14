@@ -15,15 +15,18 @@ import (
 
 var ErrNotConfigured = errors.New("execution image registry is not configured")
 
+var ErrPrebuiltNotConfigured = errors.New("prebuilt execution image validation is not configured")
+
 type ExecutionProfileService struct {
+	prebuiltEnabled   bool
 	profileRepository ExecutionProfileRepository
 	access            WorkspaceAccess
 	imageRepository   string
 	images            map[coreruntime.Runtime]string
 }
 
-func NewExecutionProfileService(profileRepository ExecutionProfileRepository, access WorkspaceAccess, imageRepository string, images map[coreruntime.Runtime]string) *ExecutionProfileService {
-	return &ExecutionProfileService{profileRepository: profileRepository, access: access, imageRepository: imageRepository, images: images}
+func NewExecutionProfileService(profileRepository ExecutionProfileRepository, access WorkspaceAccess, imageRepository string, images map[coreruntime.Runtime]string, prebuiltEnabled bool) *ExecutionProfileService {
+	return &ExecutionProfileService{profileRepository: profileRepository, access: access, imageRepository: imageRepository, images: images, prebuiltEnabled: prebuiltEnabled}
 }
 
 func (s *ExecutionProfileService) List(ctx context.Context, user, org, ws string) ([]executionprofilemodel.Profile, error) {
@@ -54,18 +57,34 @@ func (s *ExecutionProfileService) Save(ctx context.Context, user, org, ws, id st
 	}
 	input.Name = strings.TrimSpace(input.Name)
 	input.ToolchainImage = strings.TrimSpace(input.ToolchainImage)
+	input.PrebuiltImage = strings.TrimSpace(input.PrebuiltImage)
 	if input.Name == "" || len(input.Name) > 200 || len(input.Description) > 2000 || !input.Runtime.Available() {
 		return executionprofilemodel.Profile{}, modelerrors.ErrInvalid
 	}
-	if _, err = reference.ParseNormalizedNamed(input.ToolchainImage); err != nil {
+	image := input.PrebuiltImage
+	source := executionprofilemodel.ImageSourcePrebuilt
+	switch {
+	case input.PrebuiltImage != "" && input.ToolchainImage != "":
+		return executionprofilemodel.Profile{}, modelerrors.ErrInvalid
+	case input.ToolchainImage != "":
+		image, source = input.ToolchainImage, executionprofilemodel.ImageSourceToolchain
+	}
+	if input.ImageSource != "" && input.ImageSource != source {
 		return executionprofilemodel.Profile{}, modelerrors.ErrInvalid
 	}
-	if s.imageRepository == "" {
-		return executionprofilemodel.Profile{}, ErrNotConfigured
+	if _, err = reference.ParseNormalizedNamed(image); err != nil {
+		return executionprofilemodel.Profile{}, modelerrors.ErrInvalid
 	}
-	target, parseErr := reference.ParseNormalizedNamed(s.imageRepository)
-	if parseErr != nil || !reference.IsNameOnly(target) {
-		return executionprofilemodel.Profile{}, ErrNotConfigured
+	input.ImageSource = source
+	if source == executionprofilemodel.ImageSourcePrebuilt {
+		if !s.prebuiltEnabled {
+			return executionprofilemodel.Profile{}, ErrPrebuiltNotConfigured
+		}
+	} else {
+		target, parseErr := reference.ParseNormalizedNamed(s.imageRepository)
+		if parseErr != nil || !reference.IsNameOnly(target) {
+			return executionprofilemodel.Profile{}, ErrNotConfigured
+		}
 	}
 
 	create := id == ""
@@ -83,18 +102,24 @@ func (s *ExecutionProfileService) Save(ctx context.Context, user, org, ws, id st
 			return executionprofilemodel.Profile{}, fmt.Errorf("%w: create another profile to change runtime", modelerrors.ErrInvalid)
 		}
 	}
-	base := s.images[input.Runtime]
-	if base == "" {
-		provider, _ := coreruntime.ProviderFor(input.Runtime)
-		base = provider.DefaultImage()
-	}
 	buildID, err := ids.NewUUID()
 	if err != nil {
 		return executionprofilemodel.Profile{}, err
 	}
 	p := executionprofilemodel.Profile{ID: id, WorkspaceID: ws, Input: input, Generation: generation}
 	provider, _ := coreruntime.ProviderFor(input.Runtime)
-	b := executionprofilemodel.Build{RuntimeVersion: provider.Version(), ID: buildID, ProfileID: id, WorkspaceID: ws, Runtime: input.Runtime, ToolchainImage: input.ToolchainImage, BaseImage: base, Destination: s.imageRepository + ":build-" + buildID}
+	b := executionprofilemodel.Build{
+		ID: buildID, ProfileID: id, WorkspaceID: ws, Runtime: input.Runtime,
+		RuntimeVersion: provider.Version(), ImageSource: source,
+		ToolchainImage: input.ToolchainImage, PrebuiltImage: input.PrebuiltImage,
+	}
+	if source == executionprofilemodel.ImageSourceToolchain {
+		b.BaseImage = s.images[input.Runtime]
+		if b.BaseImage == "" {
+			b.BaseImage = provider.DefaultImage()
+		}
+		b.Destination = s.imageRepository + ":build-" + buildID
+	}
 	return s.profileRepository.Save(ctx, p, b, create)
 }
 

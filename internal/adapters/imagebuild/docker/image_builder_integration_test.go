@@ -151,3 +151,51 @@ func testPublishedComposition(t *testing.T, ctx context.Context, builder *ImageS
 		t.Fatal(fmt.Errorf("replacement runtime probe: %w", err))
 	}
 }
+
+// TestDockerPrebuiltExecutionImage requires a published, compatible OpenCode image.
+func TestDockerPrebuiltExecutionImage(t *testing.T) {
+	ref := os.Getenv("ORKEST_TEST_PREBUILT_IMAGE")
+	if ref == "" {
+		t.Skip("set ORKEST_TEST_PREBUILT_IMAGE to a published OpenCode agentctl image")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	store, err := NewImageStore(imagebuild.RegistryMapping{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := ids.NewUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	build := executionprofilemodel.Build{ID: id, Runtime: "opencode", RuntimeVersion: "opencode v2.1.4", PrebuiltImage: ref}
+	build.ResolvedPrebuilt, err = store.ResolvePrebuilt(ctx, build)
+	if err != nil || !strings.Contains(build.ResolvedPrebuilt, "@sha256:") {
+		t.Fatalf("prebuilt digest: %s (%v)", build.ResolvedPrebuilt, err)
+	}
+	if err := store.ValidatePrebuilt(ctx, build); err != nil {
+		t.Fatal(err)
+	}
+	name := "orkest-prebuilt-test-" + id
+	t.Cleanup(func() {
+		cleanup, stop := context.WithTimeout(context.Background(), 10*time.Second)
+		defer stop()
+		_, _ = store.command(cleanup, "rm", "--force", name)
+	})
+	if _, err := store.command(ctx, "run", "--detach", "--name", name, "--user", store.user,
+		"--network", "none", "--tmpfs", "/workspace:mode=1777", "--tmpfs", "/agentctl-state:mode=1777",
+		build.ResolvedPrebuilt, "-listen", "127.0.0.1:8081", "-runtime", "opencode", "-work-dir", "/workspace", "-state-dir", "/agentctl-state"); err != nil {
+		t.Fatal("launch prebuilt image", err)
+	}
+	for range 40 {
+		if _, err = store.command(ctx, "exec", name, "curl", "--fail", "--silent", "http://127.0.0.1:8081/health"); err == nil {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+	t.Fatal("agentctl did not become healthy", err)
+}

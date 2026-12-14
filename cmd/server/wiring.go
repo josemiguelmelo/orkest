@@ -213,7 +213,12 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 	workspaceEnvironment := workspaceenv.NewWorkspaceEnvironmentService(postgres.NewWorkspaceEnvironmentPostgresRepository(database), workspaces, secretBox)
 	executionProfileRepository := postgres.NewExecutionProfileRepository(database)
 	profileImages := map[coreruntime.Runtime]string{coreruntime.OpenCode: config.AgentctlOpencodeImage, coreruntime.ClaudeCode: config.AgentctlClaudeCodeImage, coreruntime.Codex: config.AgentctlCodexImage, coreruntime.GitHubCopilot: config.AgentctlGitHubCopilotImage, coreruntime.Kiro: config.AgentctlKiroImage}
-	executionProfileService := executionprofile.NewExecutionProfileService(executionProfileRepository, workspaces, config.ExecutionImageRepository, profileImages)
+	prebuiltEnabled := config.PrebuiltExecutionImages && (strings.EqualFold(strings.TrimSpace(config.Executor), "docker") || strings.TrimSpace(config.Executor) == "")
+	imageRepository := config.ExecutionImageRepository
+	if kubernetesExecutor {
+		imageRepository = ""
+	}
+	executionProfileService := executionprofile.NewExecutionProfileService(executionProfileRepository, workspaces, imageRepository, profileImages, prebuiltEnabled)
 	agentRepository := postgres.NewAgentPostgresRepository(database, secretBox)
 	agentRuntimeProfileRepository := postgres.NewAgentRuntimeProfilePostgresRepository(database, secretBox)
 	agentRuntimeProfiles := agentruntimeprofile.NewAgentRuntimeProfileService(agentRuntimeProfileRepository, workspaces)
@@ -360,7 +365,7 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 	var runnerWG sync.WaitGroup
 	runnerWG.Add(1)
 	go func() { defer runnerWG.Done(); editorService.Run(runnerCtx) }()
-	if config.ExecutionImageRepository != "" && executorKind != executors.Kubernetes {
+	if imageRepository != "" || prebuiltEnabled {
 		registry := imagebuild.RegistryMapping{
 			DockerHost:   config.DockerRegistryHost,
 			BuildKitHost: config.BuildKitRegistryHost,
@@ -370,18 +375,25 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 			stopRunner()
 			return buildErr
 		}
-		builder, buildErr := newImageBuilder(config.ImageBuilder, imageStore, buildkit.Config{
-			Binary:     config.BuildctlBinary,
-			Address:    config.BuildKitAddr,
-			Registry:   registry,
-			TLSCA:      config.BuildKitTLSCA,
-			TLSCert:    config.BuildKitTLSCert,
-			TLSKey:     config.BuildKitTLSKey,
-			Daemonless: strings.EqualFold(config.BuildKitDaemonless, "true"),
-		})
-		if buildErr != nil {
-			stopRunner()
-			return buildErr
+		var validator executionprofile.PrebuiltValidator
+		if prebuiltEnabled {
+			validator = imageStore
+		}
+		var builder executionprofile.Builder
+		if imageRepository != "" {
+			builder, buildErr = newImageBuilder(config.ImageBuilder, imageStore, buildkit.Config{
+				Binary:     config.BuildctlBinary,
+				Address:    config.BuildKitAddr,
+				Registry:   registry,
+				TLSCA:      config.BuildKitTLSCA,
+				TLSCert:    config.BuildKitTLSCert,
+				TLSKey:     config.BuildKitTLSKey,
+				Daemonless: strings.EqualFold(config.BuildKitDaemonless, "true"),
+			})
+			if buildErr != nil {
+				stopRunner()
+				return buildErr
+			}
 		}
 		workerCount := 1
 		if configured, parseErr := strconv.Atoi(config.ExecutionProfileBuildWorkers); parseErr == nil && configured > 0 {
@@ -389,11 +401,9 @@ func runServer(ctx context.Context, logger *slog.Logger) error {
 		} else if config.ExecutionProfileBuildWorkers != "" {
 			logger.Warn("invalid execution profile build worker count; using default", "setting", "ORKEST_EXECUTION_PROFILE_BUILD_WORKERS", "default", workerCount)
 		}
-		worker := executionprofile.NewExecutionProfileWorker(executionProfileRepository, builder, logger, workerCount)
+		worker := executionprofile.NewExecutionProfileWorker(executionProfileRepository, builder, validator, logger, workerCount)
 		runnerWG.Add(1)
 		go func() { defer runnerWG.Done(); worker.Run(runnerCtx) }()
-	} else if config.ExecutionImageRepository != "" {
-		logger.Warn("execution profile builds are disabled for the Kubernetes executor until the Kubernetes image builder is configured", "executor", executorKind)
 	}
 	runnerWG.Add(1)
 	go func() { defer runnerWG.Done(); integrations.Run(runnerCtx) }()
