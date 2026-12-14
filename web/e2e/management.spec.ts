@@ -142,3 +142,28 @@ test('keyboard focus enters a dialog and Escape closes it', async ({ page }) => 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+
+test('switch execution profile image sources by keyboard', async ({ page }) => {
+  await mock(page);
+  await page.goto('/organizations/org-1/workspaces/ws-1/execution-profiles');
+  await page.getByRole('button', { name: 'New profile' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Create execution profile' });
+  const prebuilt = dialog.getByRole('radio', { name: 'Prebuilt image', exact: true });
+  const toolchain = dialog.getByRole('radio', { name: 'Build from toolchain' });
+  await expect(prebuilt).toBeChecked();
+  await expect(dialog.getByLabel('Agent runtime')).toHaveCount(0);
+  await dialog.getByLabel('Prebuilt execution image').fill('registry.example.com/agentctl:1');
+  await prebuilt.focus();
+  await prebuilt.press('ArrowRight');
+  await expect(toolchain).toBeChecked();
+  await expect(dialog.getByLabel('Agent runtime')).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Create and build' })).toBeInViewport();
+  await toolchain.press('ArrowLeft');
+  await expect(prebuilt).toBeChecked();
+  await expect(dialog.getByLabel('Prebuilt execution image')).toHaveValue(
+    'registry.example.com/agentctl:1',
+  );
+  expect(
+    await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth),
+  ).toBe(true);
+});

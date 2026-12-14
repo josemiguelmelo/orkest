@@ -501,18 +501,18 @@ export declare const zTaskRunEvent: z.ZodObject<{
     payload: z.ZodRecord<z.ZodString, z.ZodUnknown>;
 }, z.core.$strip>;
 /**
- * Supply exactly one image reference matching the image source.
+ * Supply exactly one image reference matching the image source. Toolchain mode requires a runtime. Prebuilt mode derives compatible runtimes from the image.
  */
 export declare const zExecutionProfileInput: z.ZodObject<{
     name: z.ZodString;
     description: z.ZodString;
-    runtime: z.ZodEnum<{
+    runtime: z.ZodOptional<z.ZodEnum<{
         opencode: "opencode";
         "claude-code": "claude-code";
         codex: "codex";
         "github-copilot": "github-copilot";
         kiro: "kiro";
-    }>;
+    }>>;
     imageSource: z.ZodOptional<z.ZodEnum<{
         prebuilt: "prebuilt";
         toolchain: "toolchain";
@@ -524,13 +524,13 @@ export declare const zExecutionProfileInput: z.ZodObject<{
 export declare const zExecutionProfile: z.ZodIntersection<z.ZodObject<{
     name: z.ZodString;
     description: z.ZodString;
-    runtime: z.ZodEnum<{
+    runtime: z.ZodOptional<z.ZodEnum<{
         opencode: "opencode";
         "claude-code": "claude-code";
         codex: "codex";
         "github-copilot": "github-copilot";
         kiro: "kiro";
-    }>;
+    }>>;
     imageSource: z.ZodOptional<z.ZodEnum<{
         prebuilt: "prebuilt";
         toolchain: "toolchain";
@@ -548,6 +548,13 @@ export declare const zExecutionProfile: z.ZodIntersection<z.ZodObject<{
     generation: z.ZodCoercedBigInt<unknown>;
     status: z.ZodString;
     executionImage: z.ZodString;
+    executionRuntimes: z.ZodArray<z.ZodEnum<{
+        opencode: "opencode";
+        "claude-code": "claude-code";
+        codex: "codex";
+        "github-copilot": "github-copilot";
+        kiro: "kiro";
+    }>>;
     buildError: z.ZodString;
     createdAt: z.ZodISODateTime;
     updatedAt: z.ZodISODateTime;
@@ -557,13 +564,13 @@ export declare const zExecutionProfileBuild: z.ZodObject<{
     profileId: z.ZodString;
     workspaceId: z.ZodString;
     generation: z.ZodCoercedBigInt<unknown>;
-    runtime: z.ZodEnum<{
+    runtime: z.ZodOptional<z.ZodEnum<{
         opencode: "opencode";
         "claude-code": "claude-code";
         codex: "codex";
         "github-copilot": "github-copilot";
         kiro: "kiro";
-    }>;
+    }>>;
     imageSource: z.ZodEnum<{
         prebuilt: "prebuilt";
         toolchain: "toolchain";
@@ -578,6 +585,13 @@ export declare const zExecutionProfileBuild: z.ZodObject<{
     destination: z.ZodString;
     status: z.ZodString;
     executionImage: z.ZodString;
+    executionRuntimes: z.ZodArray<z.ZodEnum<{
+        opencode: "opencode";
+        "claude-code": "claude-code";
+        codex: "codex";
+        "github-copilot": "github-copilot";
+        kiro: "kiro";
+    }>>;
     buildError: z.ZodString;
     createdAt: z.ZodISODateTime;
 }, z.core.$strip>;
@@ -1422,13 +1436,13 @@ export declare const zListExecutionProfilesPath: z.ZodObject<{
 export declare const zListExecutionProfilesResponse: z.ZodArray<z.ZodIntersection<z.ZodObject<{
     name: z.ZodString;
     description: z.ZodString;
-    runtime: z.ZodEnum<{
+    runtime: z.ZodOptional<z.ZodEnum<{
         opencode: "opencode";
         "claude-code": "claude-code";
         codex: "codex";
         "github-copilot": "github-copilot";
         kiro: "kiro";
-    }>;
+    }>>;
     imageSource: z.ZodOptional<z.ZodEnum<{
         prebuilt: "prebuilt";
         toolchain: "toolchain";
@@ -1446,6 +1460,13 @@ export declare const zListExecutionProfilesResponse: z.ZodArray<z.ZodIntersectio
     generation: z.ZodCoercedBigInt<unknown>;
     status: z.ZodString;
     executionImage: z.ZodString;
+    executionRuntimes: z.ZodArray<z.ZodEnum<{
+        opencode: "opencode";
+        "claude-code": "claude-code";
+        codex: "codex";
+        "github-copilot": "github-copilot";
+        kiro: "kiro";
+    }>>;
     buildError: z.ZodString;
     createdAt: z.ZodISODateTime;
     updatedAt: z.ZodISODateTime;
@@ -1453,13 +1474,13 @@ export declare const zListExecutionProfilesResponse: z.ZodArray<z.ZodIntersectio
 export declare const zCreateExecutionProfileBody: z.ZodObject<{
     name: z.ZodString;
     description: z.ZodString;
-    runtime: z.ZodEnum<{
+    runtime: z.ZodOptional<z.ZodEnum<{
         opencode: "opencode";
         "claude-code": "claude-code";
         codex: "codex";
         "github-copilot": "github-copilot";
         kiro: "kiro";
-    }>;
+    }>>;
     imageSource: z.ZodOptional<z.ZodEnum<{
         prebuilt: "prebuilt";
         toolchain: "toolchain";
@@ -1478,13 +1499,13 @@ export declare const zCreateExecutionProfilePath: z.ZodObject<{
 export declare const zCreateExecutionProfileResponse: z.ZodIntersection<z.ZodObject<{
     name: z.ZodString;
     description: z.ZodString;
-    runtime: z.ZodEnum<{
+    runtime: z.ZodOptional<z.ZodEnum<{
         opencode: "opencode";
         "claude-code": "claude-code";
         codex: "codex";
         "github-copilot": "github-copilot";
         kiro: "kiro";
-    }>;
+    }>>;
     imageSource: z.ZodOptional<z.ZodEnum<{
         prebuilt: "prebuilt";
         toolchain: "toolchain";
@@ -1502,6 +1523,13 @@ export declare const zCreateExecutionProfileResponse: z.ZodIntersection<z.ZodObj
     generation: z.ZodCoercedBigInt<unknown>;
     status: z.ZodString;
     executionImage: z.ZodString;
+    executionRuntimes: z.ZodArray<z.ZodEnum<{
+        opencode: "opencode";
+        "claude-code": "claude-code";
+        codex: "codex";
+        "github-copilot": "github-copilot";
+        kiro: "kiro";
+    }>>;
     buildError: z.ZodString;
     createdAt: z.ZodISODateTime;
     updatedAt: z.ZodISODateTime;
@@ -1509,13 +1537,13 @@ export declare const zCreateExecutionProfileResponse: z.ZodIntersection<z.ZodObj
 export declare const zUpdateExecutionProfileBody: z.ZodObject<{
     name: z.ZodString;
     description: z.ZodString;
-    runtime: z.ZodEnum<{
+    runtime: z.ZodOptional<z.ZodEnum<{
         opencode: "opencode";
         "claude-code": "claude-code";
         codex: "codex";
         "github-copilot": "github-copilot";
         kiro: "kiro";
-    }>;
+    }>>;
     imageSource: z.ZodOptional<z.ZodEnum<{
         prebuilt: "prebuilt";
         toolchain: "toolchain";
@@ -1535,13 +1563,13 @@ export declare const zUpdateExecutionProfilePath: z.ZodObject<{
 export declare const zUpdateExecutionProfileResponse: z.ZodIntersection<z.ZodObject<{
     name: z.ZodString;
     description: z.ZodString;
-    runtime: z.ZodEnum<{
+    runtime: z.ZodOptional<z.ZodEnum<{
         opencode: "opencode";
         "claude-code": "claude-code";
         codex: "codex";
         "github-copilot": "github-copilot";
         kiro: "kiro";
-    }>;
+    }>>;
     imageSource: z.ZodOptional<z.ZodEnum<{
         prebuilt: "prebuilt";
         toolchain: "toolchain";
@@ -1559,6 +1587,13 @@ export declare const zUpdateExecutionProfileResponse: z.ZodIntersection<z.ZodObj
     generation: z.ZodCoercedBigInt<unknown>;
     status: z.ZodString;
     executionImage: z.ZodString;
+    executionRuntimes: z.ZodArray<z.ZodEnum<{
+        opencode: "opencode";
+        "claude-code": "claude-code";
+        codex: "codex";
+        "github-copilot": "github-copilot";
+        kiro: "kiro";
+    }>>;
     buildError: z.ZodString;
     createdAt: z.ZodISODateTime;
     updatedAt: z.ZodISODateTime;
@@ -1576,13 +1611,13 @@ export declare const zListExecutionProfileBuildsResponse: z.ZodArray<z.ZodObject
     profileId: z.ZodString;
     workspaceId: z.ZodString;
     generation: z.ZodCoercedBigInt<unknown>;
-    runtime: z.ZodEnum<{
+    runtime: z.ZodOptional<z.ZodEnum<{
         opencode: "opencode";
         "claude-code": "claude-code";
         codex: "codex";
         "github-copilot": "github-copilot";
         kiro: "kiro";
-    }>;
+    }>>;
     imageSource: z.ZodEnum<{
         prebuilt: "prebuilt";
         toolchain: "toolchain";
@@ -1597,6 +1632,13 @@ export declare const zListExecutionProfileBuildsResponse: z.ZodArray<z.ZodObject
     destination: z.ZodString;
     status: z.ZodString;
     executionImage: z.ZodString;
+    executionRuntimes: z.ZodArray<z.ZodEnum<{
+        opencode: "opencode";
+        "claude-code": "claude-code";
+        codex: "codex";
+        "github-copilot": "github-copilot";
+        kiro: "kiro";
+    }>>;
     buildError: z.ZodString;
     createdAt: z.ZodISODateTime;
 }, z.core.$strip>>;

@@ -26,7 +26,7 @@ flowchart LR
   processes can build different profiles concurrently.
 - BuildKit: build/push → Docker pull exported digest → runtime/writable-directory validation.
 - Docker: validate locally → push → verify published digest.
-- Prebuilt: pull and pin the digest, then check agentctl entrypoint and execution, pinned runtime, and writable paths. A reclaimed attempt validates the saved digest. If it lost the lease before pinning, it resolves the source again.
+- Prebuilt: pull and pin the digest, then check agentctl entrypoint and execution, writable paths, and which supported runtimes are installed at their pinned versions. A prebuilt image needs at least one match. Promotion records the runtime list with its digest. A reclaimed attempt validates the saved digest. If it lost the lease before pinning, it resolves the source again.
 - Ready only after validation; generation checks prevent stale promotion.
   Discard raw output; sanitize persisted errors.
 - Expired composition lease: inspect/validate the attempt's published image before retry. Unresolved

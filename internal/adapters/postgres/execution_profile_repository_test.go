@@ -3,6 +3,7 @@ package postgres
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 
@@ -100,5 +101,27 @@ func testExecutionProfiles(t *testing.T, db *PostgresDatabase, ws string) {
 	history, err := r.Builds(ctx, ws, p.ID)
 	if err != nil || len(history) != 3 || history[0].ResolvedPrebuilt != failed.ResolvedPrebuilt {
 		t.Fatal("missing pinned prebuilt provenance", history, err)
+	}
+	if !slices.Equal(current.ExecutionRuntimes, []string{"opencode"}) {
+		t.Fatalf("failed validation replaced the previous image's runtimes: %v", current.ExecutionRuntimes)
+	}
+	p.Generation = current.Generation
+	p.Runtime = ""
+	b.ID = ws + "-build-4"
+	b.Runtime = ""
+	if _, err := r.Save(ctx, p, b, false); err != nil {
+		t.Fatal(err)
+	}
+	ready, ok, err := r.Claim(ctx, "validation-worker", false, true)
+	if err != nil || !ok {
+		t.Fatal("missing replacement attempt", err)
+	}
+	ready.ExecutionRuntimes = []string{"opencode", "codex"}
+	if err := r.Finish(ctx, ready, "ready", failed.ResolvedPrebuilt, ""); err != nil {
+		t.Fatal(err)
+	}
+	current, err = r.Get(ctx, ws, p.ID)
+	if err != nil || current.ExecutionImage != failed.ResolvedPrebuilt || !slices.Equal(current.ExecutionRuntimes, ready.ExecutionRuntimes) {
+		t.Fatalf("image digest and detected runtimes were not promoted together: %+v (%v)", current, err)
 	}
 }

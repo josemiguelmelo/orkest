@@ -2937,8 +2937,8 @@ components:
         payload: {type: object, additionalProperties: true}
     ExecutionProfileInput:
       type: object
-      required: [name, description, runtime]
-      description: Supply exactly one image reference matching the image source.
+      required: [name, description]
+      description: Supply exactly one image reference matching the image source. Toolchain mode requires a runtime. Prebuilt mode derives compatible runtimes from the image.
       properties:
         name: {type: string, minLength: 1, maxLength: 200}
         description: {type: string, maxLength: 2000}
@@ -2954,7 +2954,7 @@ components:
       allOf:
         - {$ref: "#/components/schemas/ExecutionProfileInput"}
         - type: object
-          required: [id, workspaceId, imageSource, generation, status, executionImage, buildError, createdAt, updatedAt]
+          required: [id, workspaceId, imageSource, generation, status, executionImage, executionRuntimes, buildError, createdAt, updatedAt]
           properties:
             id: {type: string}
             workspaceId: {type: string}
@@ -2962,12 +2962,15 @@ components:
             generation: {type: integer, format: int64}
             status: {type: string}
             executionImage: {type: string}
+            executionRuntimes:
+              type: array
+              items: {type: string, enum: [opencode, claude-code, codex, github-copilot, kiro]}
             buildError: {type: string}
             createdAt: {type: string, format: date-time}
             updatedAt: {type: string, format: date-time}
     ExecutionProfileBuild:
       type: object
-      required: [id, profileId, workspaceId, generation, runtime, imageSource, baseImage, destination, status, executionImage, buildError, createdAt]
+      required: [id, profileId, workspaceId, generation, imageSource, baseImage, destination, status, executionImage, executionRuntimes, buildError, createdAt]
       properties:
         id: {type: string}
         profileId: {type: string}
@@ -2985,6 +2988,9 @@ components:
         destination: {type: string}
         status: {type: string}
         executionImage: {type: string}
+        executionRuntimes:
+          type: array
+          items: {type: string, enum: [opencode, claude-code, codex, github-copilot, kiro]}
         buildError: {type: string}
         createdAt: {type: string, format: date-time}
     Agent:

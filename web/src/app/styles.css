@@ -2883,13 +2883,50 @@ input[type='checkbox'] {
 .profile-card .notice { margin: 0; font-size: 12px; }
 .profile-card .notice p { margin-top: 4px; overflow-wrap: anywhere; }
 .profile-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; border-top: 1px solid var(--border); margin-top: auto; padding-top: 11px; }
-.profile-form { gap: 15px; }
-.profile-form-section { padding-top: 2px; }
-.profile-form-section:not(:first-child) { border-top: 1px solid var(--border); padding-top: 14px; }
-.profile-form-section h3 { font-size: 13px; font-weight: 650; }
-.profile-form-section p { margin-top: 3px; font-size: 11px; }
-.profile-form textarea { min-height: 88px; resize: vertical; }
-.profile-form .form-actions { margin-top: 2px; }
+.dialog-content.execution-profile-dialog { width: min(600px, calc(100vw - 32px)); padding: 0; }
+.execution-profile-dialog .dialog-heading { margin: 0; padding: 20px 24px 16px; }
+.profile-form { gap: 0; }
+.profile-form-fields { display: grid; gap: 16px; padding: 0 24px 20px; }
+.profile-form textarea { min-height: 60px; resize: vertical; }
+.profile-source-picker { min-width: 0; margin: 0; padding: 0; border: 0; }
+.profile-source-picker legend { padding: 0; margin-bottom: 8px; font-size: 12px; font-weight: 650; }
+.profile-source-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+.profile-source-option {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.profile-source-option:hover { border-color: var(--ring); }
+.profile-source-option:has(input:checked) {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 7%, var(--surface));
+}
+.profile-source-option:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+.profile-source-option input[type="radio"] { grid-column: 3; grid-row: 1; width: 15px; height: 15px; min-height: 0; margin: 0; padding: 0; accent-color: var(--primary); }
+.profile-source-option svg { grid-column: 1; grid-row: 1; color: var(--primary); }
+.profile-source-name { grid-column: 2; grid-row: 1; font-size: 12px; font-weight: 650; }
+.profile-source-description { grid-column: 1 / -1; color: var(--muted); font-size: 11px; line-height: 1.5; }
+.profile-image-fields { display: grid; gap: 13px; padding: 13px; background: color-mix(in srgb, var(--primary) 3%, var(--surface)); border: 1px solid var(--border); border-radius: 9px; }
+.profile-image-input { width: 100%; min-width: 0; font-family: var(--font-mono, monospace); }
+.profile-detected-runtimes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; }
+.profile-detected-runtimes ul { display: flex; flex-wrap: wrap; gap: 4px; padding: 0; margin: 0; list-style: none; }
+.profile-detected-runtimes li { padding: 2px 6px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--foreground); }
+.profile-form > .notice { margin: 0 24px 14px; }
+.profile-form .form-actions { position: sticky; bottom: 0; margin: 0; padding: 13px 24px; border-top: 1px solid var(--border); background: var(--surface); }
+@media (max-width: 460px) {
+  .execution-profile-dialog .dialog-heading { padding-inline: 16px; }
+  .profile-form-fields, .profile-form .form-actions { padding-inline: 16px; }
+  .profile-source-options { grid-template-columns: 1fr; }
+  .profile-form > .notice { margin-inline: 16px; }
+}
 .repository-card { display: flex; flex-direction: column; gap: 14px; min-width: 0; padding: 17px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); transition: border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease; }
 .repository-card:hover { border-color: var(--ring); box-shadow: 0 7px 22px #1828440d; transform: translateY(-1px); }
 .repository-card-heading { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }

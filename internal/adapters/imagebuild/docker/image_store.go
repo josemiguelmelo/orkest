@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 	"os/user"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -176,20 +177,21 @@ func (b *ImageStore) artifact(ctx context.Context, build executionprofilemodel.B
 }
 
 func (b *ImageStore) validate(ctx context.Context, image string, build executionprofilemodel.Build) error {
+	_, err := b.runValidation(ctx, image, build, "test -x /usr/local/bin/agentctl && test -w /workspace && test -w /agentctl-state && "+runtimeProbe(build.Runtime, build.RuntimeVersion))
+	return err
+}
+
+func (b *ImageStore) runValidation(ctx context.Context, image string, build executionprofilemodel.Build, probe string) ([]byte, error) {
 	name := "orkest-validate-" + build.ID
 	if build.PrebuiltImage != "" && build.Owner != "" {
 		name += "-" + build.Owner
 	}
-	agentctlProbe := "test -x /usr/local/bin/agentctl"
-	if build.PrebuiltImage != "" {
-		agentctlProbe = "/usr/local/bin/agentctl -help >/dev/null 2>&1"
-	}
-	args := []string{"run", "--name", name, "--rm", "--no-healthcheck", "--network", "none", "--memory", "512m", "--pids-limit", "128", "--cpus", "1", "--user", b.user, "--env", "HOME=/agentctl-state", "--env", "XDG_DATA_HOME=/agentctl-state/data", "--env", "XDG_CACHE_HOME=/agentctl-state/cache", "--tmpfs", "/workspace:mode=1777", "--tmpfs", "/agentctl-state:mode=1777", "--entrypoint", "/bin/sh", image, "-c", agentctlProbe + " && test -w /workspace && test -w /agentctl-state && " + runtimeProbe(build.Runtime, build.RuntimeVersion)}
-	_, err := b.command(ctx, args...)
+	args := []string{"run", "--name", name, "--rm", "--no-healthcheck", "--network", "none", "--memory", "512m", "--pids-limit", "128", "--cpus", "1", "--user", b.user, "--env", "HOME=/agentctl-state", "--env", "XDG_DATA_HOME=/agentctl-state/data", "--env", "XDG_CACHE_HOME=/agentctl-state/cache", "--tmpfs", "/workspace:mode=1777", "--tmpfs", "/agentctl-state:mode=1777", "--entrypoint", "/bin/sh", image, "-c", probe}
+	output, err := b.command(ctx, args...)
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	_, _ = b.command(cleanupCtx, "rm", "--force", name)
-	return err
+	return output, err
 }
 
 func runtimeProbe(runtime coreruntime.Runtime, version string) string {
@@ -273,20 +275,37 @@ func (b *ImageStore) ResolvePrebuilt(ctx context.Context, build executionprofile
 	return image, nil
 }
 
-func (b *ImageStore) ValidatePrebuilt(ctx context.Context, build executionprofilemodel.Build) error {
+func (b *ImageStore) ValidatePrebuilt(ctx context.Context, build executionprofilemodel.Build) ([]string, error) {
 	ref := build.ResolvedPrebuilt
 	if _, err := b.command(ctx, "pull", b.registry.ForDocker(ref)); err != nil {
-		return executionprofile.Failure("pull_prebuilt_digest", commandReason(err, "Could not pull the pinned prebuilt image."), err)
+		return nil, executionprofile.Failure("pull_prebuilt_digest", commandReason(err, "Could not pull the pinned prebuilt image."), err)
 	}
 	image, err := b.inspect(ctx, ref)
 	if err != nil {
-		return executionprofile.Failure("inspect_prebuilt_image", "Could not inspect the pinned prebuilt image.", err)
+		return nil, executionprofile.Failure("inspect_prebuilt_image", "Could not inspect the pinned prebuilt image.", err)
 	}
 	if len(image.Config.Entrypoint) != 1 || image.Config.Entrypoint[0] != "/usr/local/bin/agentctl" {
-		return executionprofile.Failure("prebuilt_entrypoint", "The image must use /usr/local/bin/agentctl as its entrypoint.", errors.New("incompatible agentctl entrypoint"))
+		return nil, executionprofile.Failure("prebuilt_entrypoint", "The image must use /usr/local/bin/agentctl as its entrypoint.", errors.New("incompatible agentctl entrypoint"))
 	}
-	if err := b.validate(ctx, ref, build); err != nil {
-		return executionprofile.Failure("validate_prebuilt_image", "The prebuilt image failed the agentctl or pinned runtime compatibility checks.", err)
+	var script strings.Builder
+	script.WriteString("/usr/local/bin/agentctl -help >/dev/null 2>&1 && test -w /workspace && test -w /agentctl-state || exit 1\n")
+	providers := coreruntime.Providers()
+	for _, provider := range providers {
+		fmt.Fprintf(&script, "if (%s) >/dev/null 2>&1; then echo '%s'; fi\n", runtimeProbe(provider.Runtime(), provider.Version()), provider.Runtime())
 	}
-	return nil
+	output, err := b.runValidation(ctx, ref, build, script.String())
+	if err != nil {
+		return nil, executionprofile.Failure("validate_prebuilt_image", "The prebuilt image failed the agentctl or writable path checks.", err)
+	}
+	detected := strings.Fields(string(output))
+	var runtimes []string
+	for _, provider := range providers {
+		if slices.Contains(detected, string(provider.Runtime())) {
+			runtimes = append(runtimes, string(provider.Runtime()))
+		}
+	}
+	if len(runtimes) == 0 {
+		return nil, executionprofile.Failure("detect_prebuilt_runtimes", "The prebuilt image contains no compatible pinned Orkest runtime.", errors.New("no compatible runtime detected"))
+	}
+	return runtimes, nil
 }

@@ -17,7 +17,7 @@ WITH candidate AS (
  ORDER BY created_at FOR UPDATE SKIP LOCKED LIMIT 1
 )
 UPDATE execution_profile_builds b SET status=CASE WHEN c.status='queued' THEN 'building' ELSE 'reconciling' END,owner=$1,lease_until=now()+interval '90 seconds'
-FROM candidate c WHERE b.id=c.id RETURNING b.id, b.workspace_id, b.profile_id, b.generation, b.runtime, b.toolchain_image, b.base_image, b.destination, b.runtime_version, b.resolved_toolchain, b.resolved_base, b.status, b.execution_image, b.build_error, b.owner, b.lease_until, b.created_at, b.prebuilt_image, b.resolved_prebuilt
+FROM candidate c WHERE b.id=c.id RETURNING b.id, b.workspace_id, b.profile_id, b.generation, b.runtime, b.toolchain_image, b.base_image, b.destination, b.runtime_version, b.resolved_toolchain, b.resolved_base, b.status, b.execution_image, b.build_error, b.owner, b.lease_until, b.created_at, b.prebuilt_image, b.resolved_prebuilt, b.execution_runtimes
 `
 
 type ClaimExecutionBuildParams struct {
@@ -49,21 +49,23 @@ func (q *Queries) ClaimExecutionBuild(ctx context.Context, arg ClaimExecutionBui
 		&i.CreatedAt,
 		&i.PrebuiltImage,
 		&i.ResolvedPrebuilt,
+		&i.ExecutionRuntimes,
 	)
 	return i, err
 }
 
 const finishExecutionBuild = `-- name: FinishExecutionBuild :one
-UPDATE execution_profile_builds SET status=$3,execution_image=$4,build_error=$5,lease_until=NULL
-WHERE id=$1 AND owner=$2 AND status IN ('building','reconciling') RETURNING id, workspace_id, profile_id, generation, runtime, toolchain_image, base_image, destination, runtime_version, resolved_toolchain, resolved_base, status, execution_image, build_error, owner, lease_until, created_at, prebuilt_image, resolved_prebuilt
+UPDATE execution_profile_builds SET status=$3,execution_image=$4,build_error=$5,execution_runtimes=COALESCE($6::text[], '{}'),lease_until=NULL
+WHERE id=$1 AND owner=$2 AND status IN ('building','reconciling') RETURNING id, workspace_id, profile_id, generation, runtime, toolchain_image, base_image, destination, runtime_version, resolved_toolchain, resolved_base, status, execution_image, build_error, owner, lease_until, created_at, prebuilt_image, resolved_prebuilt, execution_runtimes
 `
 
 type FinishExecutionBuildParams struct {
-	ID             string `json:"id"`
-	Owner          string `json:"owner"`
-	Status         string `json:"status"`
-	ExecutionImage string `json:"execution_image"`
-	BuildError     string `json:"build_error"`
+	ID                string   `json:"id"`
+	Owner             string   `json:"owner"`
+	Status            string   `json:"status"`
+	ExecutionImage    string   `json:"execution_image"`
+	BuildError        string   `json:"build_error"`
+	ExecutionRuntimes []string `json:"execution_runtimes"`
 }
 
 func (q *Queries) FinishExecutionBuild(ctx context.Context, arg FinishExecutionBuildParams) (ExecutionProfileBuild, error) {
@@ -73,6 +75,7 @@ func (q *Queries) FinishExecutionBuild(ctx context.Context, arg FinishExecutionB
 		arg.Status,
 		arg.ExecutionImage,
 		arg.BuildError,
+		arg.ExecutionRuntimes,
 	)
 	var i ExecutionProfileBuild
 	err := row.Scan(
@@ -95,12 +98,13 @@ func (q *Queries) FinishExecutionBuild(ctx context.Context, arg FinishExecutionB
 		&i.CreatedAt,
 		&i.PrebuiltImage,
 		&i.ResolvedPrebuilt,
+		&i.ExecutionRuntimes,
 	)
 	return i, err
 }
 
 const getExecutionProfile = `-- name: GetExecutionProfile :one
-SELECT id, workspace_id, name, description, runtime, toolchain_image, generation, status, execution_image, build_error, created_at, updated_at, prebuilt_image FROM execution_profiles WHERE workspace_id=$1 AND id=$2
+SELECT id, workspace_id, name, description, runtime, toolchain_image, generation, status, execution_image, build_error, created_at, updated_at, prebuilt_image, execution_runtimes FROM execution_profiles WHERE workspace_id=$1 AND id=$2
 `
 
 type GetExecutionProfileParams struct {
@@ -125,6 +129,7 @@ func (q *Queries) GetExecutionProfile(ctx context.Context, arg GetExecutionProfi
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PrebuiltImage,
+		&i.ExecutionRuntimes,
 	)
 	return i, err
 }
@@ -180,7 +185,7 @@ func (q *Queries) InsertExecutionBuild(ctx context.Context, arg InsertExecutionB
 }
 
 const insertExecutionProfile = `-- name: InsertExecutionProfile :one
-INSERT INTO execution_profiles(id,workspace_id,name,description,runtime,toolchain_image,prebuilt_image) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id, workspace_id, name, description, runtime, toolchain_image, generation, status, execution_image, build_error, created_at, updated_at, prebuilt_image
+INSERT INTO execution_profiles(id,workspace_id,name,description,runtime,toolchain_image,prebuilt_image) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id, workspace_id, name, description, runtime, toolchain_image, generation, status, execution_image, build_error, created_at, updated_at, prebuilt_image, execution_runtimes
 `
 
 type InsertExecutionProfileParams struct {
@@ -218,12 +223,13 @@ func (q *Queries) InsertExecutionProfile(ctx context.Context, arg InsertExecutio
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PrebuiltImage,
+		&i.ExecutionRuntimes,
 	)
 	return i, err
 }
 
 const listExecutionBuilds = `-- name: ListExecutionBuilds :many
-SELECT id, workspace_id, profile_id, generation, runtime, toolchain_image, base_image, destination, runtime_version, resolved_toolchain, resolved_base, status, execution_image, build_error, owner, lease_until, created_at, prebuilt_image, resolved_prebuilt FROM execution_profile_builds WHERE workspace_id=$1 AND profile_id=$2 ORDER BY created_at DESC,id LIMIT 100
+SELECT id, workspace_id, profile_id, generation, runtime, toolchain_image, base_image, destination, runtime_version, resolved_toolchain, resolved_base, status, execution_image, build_error, owner, lease_until, created_at, prebuilt_image, resolved_prebuilt, execution_runtimes FROM execution_profile_builds WHERE workspace_id=$1 AND profile_id=$2 ORDER BY created_at DESC,id LIMIT 100
 `
 
 type ListExecutionBuildsParams struct {
@@ -260,6 +266,7 @@ func (q *Queries) ListExecutionBuilds(ctx context.Context, arg ListExecutionBuil
 			&i.CreatedAt,
 			&i.PrebuiltImage,
 			&i.ResolvedPrebuilt,
+			&i.ExecutionRuntimes,
 		); err != nil {
 			return nil, err
 		}
@@ -272,7 +279,7 @@ func (q *Queries) ListExecutionBuilds(ctx context.Context, arg ListExecutionBuil
 }
 
 const listExecutionProfiles = `-- name: ListExecutionProfiles :many
-SELECT id, workspace_id, name, description, runtime, toolchain_image, generation, status, execution_image, build_error, created_at, updated_at, prebuilt_image FROM execution_profiles WHERE workspace_id=$1 ORDER BY name,id
+SELECT id, workspace_id, name, description, runtime, toolchain_image, generation, status, execution_image, build_error, created_at, updated_at, prebuilt_image, execution_runtimes FROM execution_profiles WHERE workspace_id=$1 ORDER BY name,id
 `
 
 func (q *Queries) ListExecutionProfiles(ctx context.Context, workspaceID string) ([]ExecutionProfile, error) {
@@ -298,6 +305,7 @@ func (q *Queries) ListExecutionProfiles(ctx context.Context, workspaceID string)
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.PrebuiltImage,
+			&i.ExecutionRuntimes,
 		); err != nil {
 			return nil, err
 		}
@@ -336,16 +344,17 @@ func (q *Queries) PinExecutionBuildInputs(ctx context.Context, arg PinExecutionB
 }
 
 const promoteExecutionBuild = `-- name: PromoteExecutionBuild :exec
-UPDATE execution_profiles SET status=$3,execution_image=CASE WHEN $3='ready' THEN $4 ELSE execution_image END,build_error=$5,updated_at=now()
+UPDATE execution_profiles SET status=$3,execution_image=CASE WHEN $3='ready' THEN $4 ELSE execution_image END,execution_runtimes=CASE WHEN $3='ready' THEN COALESCE($6::text[], '{}') ELSE execution_runtimes END,build_error=$5,updated_at=now()
 WHERE id=$1 AND generation=$2
 `
 
 type PromoteExecutionBuildParams struct {
-	ID             string `json:"id"`
-	Generation     int64  `json:"generation"`
-	Status         string `json:"status"`
-	ExecutionImage string `json:"execution_image"`
-	BuildError     string `json:"build_error"`
+	ID                string   `json:"id"`
+	Generation        int64    `json:"generation"`
+	Status            string   `json:"status"`
+	ExecutionImage    string   `json:"execution_image"`
+	BuildError        string   `json:"build_error"`
+	ExecutionRuntimes []string `json:"execution_runtimes"`
 }
 
 func (q *Queries) PromoteExecutionBuild(ctx context.Context, arg PromoteExecutionBuildParams) error {
@@ -355,13 +364,14 @@ func (q *Queries) PromoteExecutionBuild(ctx context.Context, arg PromoteExecutio
 		arg.Status,
 		arg.ExecutionImage,
 		arg.BuildError,
+		arg.ExecutionRuntimes,
 	)
 	return err
 }
 
 const updateExecutionProfile = `-- name: UpdateExecutionProfile :one
-UPDATE execution_profiles SET name=$3,description=$4,toolchain_image=$5,prebuilt_image=$7,generation=generation+1,status='queued',build_error='',updated_at=now()
-WHERE workspace_id=$1 AND id=$2 AND generation=$6 RETURNING id, workspace_id, name, description, runtime, toolchain_image, generation, status, execution_image, build_error, created_at, updated_at, prebuilt_image
+UPDATE execution_profiles SET name=$3,description=$4,toolchain_image=$5,prebuilt_image=$7,runtime=$8,generation=generation+1,status='queued',build_error='',updated_at=now()
+WHERE workspace_id=$1 AND id=$2 AND generation=$6 RETURNING id, workspace_id, name, description, runtime, toolchain_image, generation, status, execution_image, build_error, created_at, updated_at, prebuilt_image, execution_runtimes
 `
 
 type UpdateExecutionProfileParams struct {
@@ -372,6 +382,7 @@ type UpdateExecutionProfileParams struct {
 	ToolchainImage string `json:"toolchain_image"`
 	Generation     int64  `json:"generation"`
 	PrebuiltImage  string `json:"prebuilt_image"`
+	Runtime        string `json:"runtime"`
 }
 
 func (q *Queries) UpdateExecutionProfile(ctx context.Context, arg UpdateExecutionProfileParams) (ExecutionProfile, error) {
@@ -383,6 +394,7 @@ func (q *Queries) UpdateExecutionProfile(ctx context.Context, arg UpdateExecutio
 		arg.ToolchainImage,
 		arg.Generation,
 		arg.PrebuiltImage,
+		arg.Runtime,
 	)
 	var i ExecutionProfile
 	err := row.Scan(
@@ -399,6 +411,7 @@ func (q *Queries) UpdateExecutionProfile(ctx context.Context, arg UpdateExecutio
 		&i.CreatedAt,
 		&i.UpdatedAt,
 		&i.PrebuiltImage,
+		&i.ExecutionRuntimes,
 	)
 	return i, err
 }

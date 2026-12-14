@@ -14,7 +14,7 @@ Documented hazards below; SQL is the complete inventory.
 | [Earlier schemas/repository links](#earlier-schemas-and-repository-links) | Initial runner, 0023 |
 | [Sessions/direct conversations](#sessions-and-direct-conversations) | 0018, 0032 |
 | [Coding integrations](#coding-integrations) | 0020, 0022 |
-| [Execution profiles](#execution-profiles) | 0025, 0062 |
+| [Execution profiles](#execution-profiles) | 0025, 0062, 0063 |
 | [Numbering repair](#migration-numbering-repair) | 0026 |
 | [Workflows](#workflows) | 0035, 0036 |
 | [Artifacts](#artifacts) | 0037 |
@@ -58,6 +58,7 @@ Documented hazards below; SQL is the complete inventory.
 - **0025:** profiles/run image metadata. Rollback drops profiles, builds, agent selections,
   run image metadata; retains images/task files. Stop profile execution and export configuration first.
 - **0062:** adds prebuilt image inputs and resolved digest history. This version follows the runtime-usage branch migrations (0057–0061). Databases that already ran the original prebuilt migration at 0057 retain their columns and data. Existing rows remain toolchain profiles. Replace all platform workers before enabling prebuilt images. Older workers can claim prebuilt attempts as composition jobs. Schema rollback refuses to remove the new columns while prebuilt profiles or attempt history exist.
+- **0063:** records the compatible runtimes alongside each ready image digest. Existing ready digests retain the runtime they were validated against. Save an existing prebuilt profile to detect additional runtimes. Upgrade all workers together. Rollback refuses to drop detection data for profiles and attempts created without a manually selected runtime.
 - Numbering repair: [0026](#migration-numbering-repair).
 
 ## Workflows

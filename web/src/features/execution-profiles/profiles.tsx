@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Boxes, Cpu, Layers3 } from 'lucide-react';
+import { useId, useState } from 'react';
+import { Boxes, Cpu, Hammer, Layers3, PackageCheck } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useApp } from '../../app/context';
 import * as sdk from '../../shared/api/generated/sdk.gen';
@@ -75,16 +75,28 @@ export function ProfilesPage() {
                 </div>
                 <div className="profile-runtime">
                   <Cpu size={14} />
-                  <span>Agent runtime</span>
-                  <code>{p.runtime}</code>
+                  <span>
+                    {p.imageSource === 'prebuilt' ? 'Detected runtimes' : 'Agent runtime'}
+                  </span>
+                  <code>
+                    {p.imageSource === 'prebuilt'
+                      ? p.executionRuntimes?.join(', ') || 'Pending'
+                      : p.runtime}
+                  </code>
                 </div>
                 <div className="profile-image">
                   <Layers3 size={14} />
-                  <code title={p.prebuiltImage ?? p.toolchainImage}>{p.prebuiltImage ?? p.toolchainImage}</code>
+                  <code title={p.prebuiltImage ?? p.toolchainImage}>
+                    {p.prebuiltImage ?? p.toolchainImage}
+                  </code>
                 </div>
                 {p.buildError && (
                   <div className="notice error" role="alert">
-                    <strong>{p.imageSource === 'prebuilt' ? 'Image validation unsuccessful' : 'Build unsuccessful'}</strong>
+                    <strong>
+                      {p.imageSource === 'prebuilt'
+                        ? 'Image validation unsuccessful'
+                        : 'Build unsuccessful'}
+                    </strong>
                     <p>{p.buildError}</p>
                   </div>
                 )}
@@ -121,6 +133,21 @@ export function ProfilesPage() {
   );
 }
 
+const profileImageSources = [
+  {
+    value: 'prebuilt',
+    label: 'Prebuilt image',
+    description: 'Validate a published execution image and detect its runtimes.',
+    icon: PackageCheck,
+  },
+  {
+    value: 'toolchain',
+    label: 'Build from toolchain',
+    description: 'Add a runtime to your toolchain image and publish the result.',
+    icon: Hammer,
+  },
+] as const;
+
 function ProfileEditor({
   profile,
   close,
@@ -133,20 +160,21 @@ function ProfileEditor({
   const action = useAction();
   const [name, setName] = useState(profile?.name ?? '');
   const [description, setDescription] = useState(profile?.description ?? '');
-  const [runtime, setRuntime] = useState<'opencode' | 'claude-code' | 'codex' | 'github-copilot' | 'kiro'>(
-    profile?.runtime ?? 'opencode',
-  );
+  const [runtime, setRuntime] = useState<
+    'opencode' | 'claude-code' | 'codex' | 'github-copilot' | 'kiro'
+  >(profile?.runtime ?? 'opencode');
   const [imageSource, setImageSource] = useState<'prebuilt' | 'toolchain'>(
     profile?.imageSource ?? (profile?.toolchainImage ? 'toolchain' : 'prebuilt'),
   );
   const [toolchainImage, setToolchainImage] = useState(profile?.toolchainImage ?? '');
   const [prebuiltImage, setPrebuiltImage] = useState(profile?.prebuiltImage ?? '');
   const prebuilt = imageSource === 'prebuilt';
+  const sourceId = useId();
   return (
     <Dialog
       open
-      title={profile ? 'Edit profile profile' : 'Create execution profile'}
-      description="Choose the agent runtime and how Orkest gets its execution image."
+      className="execution-profile-dialog"
+      title={profile ? 'Edit execution profile' : 'Create execution profile'}
       onOpenChange={(v) => {
         if (!v && !action.pending) close();
       }}
@@ -159,9 +187,8 @@ function ProfileEditor({
             const body = {
               name,
               description,
-              runtime,
               imageSource,
-              ...(prebuilt ? { prebuiltImage } : { toolchainImage }),
+              ...(prebuilt ? { prebuiltImage } : { runtime, toolchainImage }),
               generation: profile?.generation ?? 0,
             };
             if (profile)
@@ -178,96 +205,136 @@ function ProfileEditor({
           });
         }}
       >
-        <div className="profile-form-section">
-          <h3>Profile details</h3>
-          <p className="muted">Give your team a recognizable name and a short description.</p>
-        </div>
-        <Field label="Name">
-          <input
-            required
-            maxLength={200}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="For example, Backend development"
-            autoFocus
-          />
-        </Field>
-        <Field
-          label="Description"
-          hint="Optional. Describe the tools or project this profile supports."
-        >
-          <textarea
-            maxLength={2000}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            placeholder="A short summary for workspace members"
-          />
-        </Field>
-        <div className="profile-form-section">
-          <h3>Execution environment</h3>
-          <p className="muted">Choose the runtime and container image agents will use.</p>
-        </div>
-        <Field
-          label="Agent runtime"
-          hint={
-            profile
-              ? 'Runtime cannot be changed after the profile is created.'
-              : 'The runtime determines which agent protocol is launched.'
-          }
-        >
-          <select
-            disabled={!!profile}
-            value={runtime}
-            onChange={(e) => setRuntime(e.target.value as typeof runtime)}
-          >
-            <option value="opencode">OpenCode</option>
-            <option value="claude-code">Claude Code</option>
-            <option value="codex">Codex</option>
-            <option value="github-copilot">GitHub Copilot</option>
-            <option value="kiro">Kiro</option>
-          </select>
-        </Field>
-        <Field label="Image source">
-          <select
-            value={imageSource}
-            onChange={(e) => setImageSource(e.target.value as typeof imageSource)}
-          >
-            <option value="prebuilt">Prebuilt execution image</option>
-            <option value="toolchain">Build from a toolchain image</option>
-          </select>
-        </Field>
-        {prebuilt ? (
-          <Field
-            label="Prebuilt execution image"
-            hint="Use a published image that includes agentctl and the pinned agent runtime."
-          >
+        <div className="profile-form-fields">
+          <Field label="Name">
             <input
               required
-              value={prebuiltImage}
-              onChange={(e) => setPrebuiltImage(e.target.value)}
-              placeholder="registry.example.com/team/java-opencode:21"
+              maxLength={200}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Backend development"
+              readOnly={action.pending}
+              autoFocus
             />
           </Field>
-        ) : (
-          <Field
-            label="Toolchain image"
-            hint="Use an image based on a supported Orkest foundation. Orkest installs the selected runtime and publishes the result."
-          >
-            <input
-              required
-              value={toolchainImage}
-              onChange={(e) => setToolchainImage(e.target.value)}
-              placeholder="registry.example.com/team/java-tools:21"
+          <Field label="Description (optional)">
+            <textarea
+              maxLength={2000}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="What tools or projects does this profile support?"
+              readOnly={action.pending}
+              rows={2}
             />
           </Field>
-        )}
+          <fieldset className="profile-source-picker" disabled={action.pending}>
+            <legend>Image source</legend>
+            <div className="profile-source-options">
+              {profileImageSources.map(({ value, label, description, icon: Icon }) => (
+                <label key={value} className="profile-source-option">
+                  <input
+                    type="radio"
+                    name={sourceId}
+                    value={value}
+                    checked={imageSource === value}
+                    onChange={() => setImageSource(value)}
+                    aria-labelledby={`${sourceId}-${value}-label`}
+                    aria-describedby={`${sourceId}-${value}-description`}
+                  />
+                  <Icon size={17} aria-hidden="true" />
+                  <span id={`${sourceId}-${value}-label`} className="profile-source-name">
+                    {label}
+                  </span>
+                  <span
+                    id={`${sourceId}-${value}-description`}
+                    className="profile-source-description"
+                  >
+                    {description}
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <div className="profile-image-fields">
+            {prebuilt ? (
+              <>
+                <Field
+                  label="Prebuilt execution image"
+                  hint="Enter a published registry reference with a tag or digest. The image must include agentctl."
+                >
+                  <input
+                    className="profile-image-input"
+                    required
+                    value={prebuiltImage}
+                    onChange={(e) => setPrebuiltImage(e.target.value)}
+                    placeholder="registry.example.com/team/execution:1.0"
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    readOnly={action.pending}
+                  />
+                </Field>
+                {profile?.imageSource === 'prebuilt' && !!profile.executionRuntimes?.length && (
+                  <div className="profile-detected-runtimes">
+                    <Cpu size={15} aria-hidden="true" />
+                    <span>Runtimes on the current ready image</span>
+                    <ul>
+                      {profile.executionRuntimes.map((name) => (
+                        <li key={name}>{name}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+              </>
+            ) : (
+              <>
+                <Field
+                  label="Toolchain image"
+                  hint="Enter a published image based on a supported Orkest foundation."
+                >
+                  <input
+                    className="profile-image-input"
+                    required
+                    value={toolchainImage}
+                    onChange={(e) => setToolchainImage(e.target.value)}
+                    placeholder="registry.example.com/team/java-tools:21"
+                    spellCheck={false}
+                    autoCapitalize="none"
+                    readOnly={action.pending}
+                  />
+                </Field>
+                <Field
+                  label="Agent runtime"
+                  hint={
+                    profile?.imageSource === 'toolchain'
+                      ? 'Create a new toolchain profile to change the runtime.'
+                      : ''
+                  }
+                >
+                  <select
+                    disabled={action.pending || profile?.imageSource === 'toolchain'}
+                    value={runtime}
+                    onChange={(e) => setRuntime(e.target.value as typeof runtime)}
+                  >
+                    <option value="opencode">OpenCode</option>
+                    <option value="claude-code">Claude Code</option>
+                    <option value="codex">Codex</option>
+                    <option value="github-copilot">GitHub Copilot</option>
+                    <option value="kiro">Kiro</option>
+                  </select>
+                </Field>
+              </>
+            )}
+          </div>
+        </div>
         {!!action.error && <ErrorState error={action.error} />}
         <div className="form-actions">
           <Button type="button" variant="outline" disabled={action.pending} onClick={close}>
             Cancel
           </Button>
           <Button type="submit" disabled={action.pending}>
-            {action.pending ? 'Saving…' : `${profile ? 'Save' : 'Create'} and ${prebuilt ? 'validate' : 'build'}`}
+            {action.pending
+              ? 'Saving…'
+              : `${profile ? 'Save' : 'Create'} and ${prebuilt ? 'validate' : 'build'}`}
           </Button>
         </div>
       </form>
@@ -308,8 +375,10 @@ function BuildHistory({ profile, close }: { profile: ExecutionProfile; close: ()
         <ul>
           {builds.data.map((b) => (
             <li key={b.id}>
-              <Badge>{imageStatus(b.status, b.imageSource === 'prebuilt')}</Badge> {new Date(b.createdAt).toLocaleString()}
+              <Badge>{imageStatus(b.status, b.imageSource === 'prebuilt')}</Badge>{' '}
+              {new Date(b.createdAt).toLocaleString()}
               <p>{b.buildError || b.executionImage || b.prebuiltImage || b.toolchainImage}</p>
+              {!!b.executionRuntimes?.length && <p>{b.executionRuntimes.join(', ')}</p>}
             </li>
           ))}
         </ul>

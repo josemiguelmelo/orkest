@@ -1,6 +1,6 @@
 # Execution profiles
 
-- Workspace profiles pair agent runtimes with execution images and may be shared by agents.
+- Workspace profiles specify execution images and the runtimes available in them and may be shared by agents.
 - Agent/runtime must match; model/provider remain on the agent.
 - Without a profile, agents use deployment-default runtime images.
 
@@ -16,7 +16,7 @@
 | --- | --- |
 | Create/update | Workspace Admins/inherited organization Owners/Admins; Execution profiles page |
 | Save | Background validation or composition, HTTP 202. Generation conflicts return HTTP 409. |
-| Change runtime | Create a new profile |
+| Change runtime | For toolchain profiles, create a new profile. For prebuilt profiles, publish and validate an image with the runtimes you need. |
 | Failed preparation | Image history shows a sanitized error. Save to retry. The last ready image stays usable. |
 | Select | Members select same-workspace profiles; Viewers cannot mutate/build |
 | Start | Requires a ready image; new user-started run records latest ready digest |
@@ -29,10 +29,10 @@
 
 ## Use a prebuilt execution image
 
-1. Derive from the published Orkest agentctl image for your chosen runtime, pinned by digest.
-2. Install your project's tools and keep the `/usr/local/bin/agentctl` entrypoint and pinned runtime. Preserve their executable permissions and the writable workspace and state paths.
+1. Derive from a published Orkest agentctl image for a runtime you intend to use, pinned by digest.
+2. Install your project's tools and keep the `/usr/local/bin/agentctl` entrypoint and pinned versions of any supported runtimes you include. Preserve their executable permissions and the writable workspace and state paths.
 3. Publish the final image to a registry reachable by the Docker daemon. Select **Prebuilt execution image** in the profile and enter the published reference.
-4. Save the profile. Orkest resolves the reference to a digest and validates that image. Once ready, the profile uses that digest for launches. To adopt a newer image under the same tag, save again.
+4. Save the profile. Orkest resolves the reference to a digest and detects which supported runtimes are installed at their pinned versions. Once ready, the profile uses that digest for launches. To adopt a newer image under the same tag, save again.
 
 Orkest pulls the image for validation and launches it directly. The publisher manages
 builds and registry retention.

@@ -425,8 +425,9 @@ Retention, recovery-time, host-loss, and availability targets remain open.
 
 Confirmed:
 
-- Workspace execution profiles pair a supported runtime with a published prebuilt
-  execution image by default, or a toolchain image for Orkest-managed composition.
+- Workspace execution profiles default to a published prebuilt execution image.
+  Orkest detects the supported runtimes available in that image. For toolchain
+  composition, the user selects the runtime.
 - Create/update queues asynchronous validation for a prebuilt image or composition
   and registry publishing for a toolchain image. Explicit profile revisions are unnecessary.
 - Ready images never interrupt active work/approval waits. The next user-started

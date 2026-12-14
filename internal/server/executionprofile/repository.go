@@ -32,5 +32,5 @@ type Builder interface {
 // PrebuiltValidator resolves and checks a published image without composing it.
 type PrebuiltValidator interface {
 	ResolvePrebuilt(context.Context, executionprofilemodel.Build) (string, error)
-	ValidatePrebuilt(context.Context, executionprofilemodel.Build) error
+	ValidatePrebuilt(context.Context, executionprofilemodel.Build) ([]string, error)
 }

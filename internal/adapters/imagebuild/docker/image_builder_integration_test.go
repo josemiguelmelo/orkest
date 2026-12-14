@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -168,13 +169,14 @@ func TestDockerPrebuiltExecutionImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	build := executionprofilemodel.Build{ID: id, Runtime: "opencode", RuntimeVersion: "opencode v2.1.4", PrebuiltImage: ref}
+	build := executionprofilemodel.Build{ID: id, PrebuiltImage: ref}
 	build.ResolvedPrebuilt, err = store.ResolvePrebuilt(ctx, build)
 	if err != nil || !strings.Contains(build.ResolvedPrebuilt, "@sha256:") {
 		t.Fatalf("prebuilt digest: %s (%v)", build.ResolvedPrebuilt, err)
 	}
-	if err := store.ValidatePrebuilt(ctx, build); err != nil {
-		t.Fatal(err)
+	runtimes, err := store.ValidatePrebuilt(ctx, build)
+	if err != nil || !slices.Contains(runtimes, "opencode") {
+		t.Fatalf("detect OpenCode: %v (%v)", runtimes, err)
 	}
 	name := "orkest-prebuilt-test-" + id
 	t.Cleanup(func() {

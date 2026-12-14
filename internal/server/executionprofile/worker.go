@@ -100,7 +100,7 @@ func (w *ExecutionProfileWorker) process(ctx context.Context) error {
 	stage := "resolve_inputs"
 	if b.PrebuiltImage != "" {
 		stage = "validate_prebuilt_image"
-		image, err = w.preparePrebuilt(buildCtx, b)
+		image, b.ExecutionRuntimes, err = w.preparePrebuilt(buildCtx, b)
 	} else if b.Status == "reconciling" {
 		stage = "reconcile_registry_artifact"
 		image, err = w.builder.Reconcile(buildCtx, b)
@@ -123,16 +123,16 @@ func (w *ExecutionProfileWorker) process(ctx context.Context) error {
 	<-heartbeatDone
 	status, diagnostic := "ready", ""
 	if err != nil {
+		failureStage, safeMessage := SafeFailure(err)
 		status, diagnostic = "failed", "Image composition failed; verify input compatibility and registry access."
 		if b.PrebuiltImage != "" {
-			diagnostic = "Image validation failed; verify runtime compatibility and registry access."
+			diagnostic = safeMessage
 			if buildCtx.Err() != nil {
 				status, diagnostic = "interrupted", "Image validation was interrupted; save the profile to retry."
 			}
 		} else if buildCtx.Err() != nil || b.Status == "reconciling" {
 			status, diagnostic = "interrupted", "Build outcome is uncertain; reconcile registry state before explicit retry."
 		}
-		failureStage, safeMessage := SafeFailure(err)
 		if failureStage == "unknown" {
 			failureStage = stage
 		}
@@ -153,19 +153,20 @@ func (w *ExecutionProfileWorker) process(ctx context.Context) error {
 	return nil
 }
 
-func (w *ExecutionProfileWorker) preparePrebuilt(ctx context.Context, b executionprofilemodel.Build) (string, error) {
+func (w *ExecutionProfileWorker) preparePrebuilt(ctx context.Context, b executionprofilemodel.Build) (string, []string, error) {
 	if b.ResolvedPrebuilt == "" {
 		digest, err := w.validator.ResolvePrebuilt(ctx, b)
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		b.ResolvedPrebuilt = digest
 		if err := w.profileRepository.PinInputs(ctx, b); err != nil {
-			return "", Failure("persist_resolved_image", "Could not persist the resolved image digest.", err)
+			return "", nil, Failure("persist_resolved_image", "Could not persist the resolved image digest.", err)
 		}
 	}
-	if err := w.validator.ValidatePrebuilt(ctx, b); err != nil {
-		return "", err
+	runtimes, err := w.validator.ValidatePrebuilt(ctx, b)
+	if err != nil {
+		return "", nil, err
 	}
-	return b.ResolvedPrebuilt, nil
+	return b.ResolvedPrebuilt, runtimes, nil
 }

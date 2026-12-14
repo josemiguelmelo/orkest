@@ -100,10 +100,21 @@ func TestExecutionProfileMigration(t *testing.T) {
 	if results, err := provider.Up(ctx); err != nil || len(results) != 1 {
 		t.Fatalf("prebuilt migration after other branch: %v, %v", results, err)
 	}
+	runtimeSource, err := migrations.FS.ReadFile("0063_execution_image_runtimes.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runtimeUp, _, ok := strings.Cut(string(runtimeSource), "-- +goose Down")
+	if !ok {
+		t.Fatal("missing runtime detection rollback")
+	}
+	if _, err := pool.Exec(ctx, runtimeUp); err != nil {
+		t.Fatal(err)
+	}
 	db := &PostgresDatabase{pool: pool}
 	repo := NewExecutionProfileRepository(db)
 	legacy, err := repo.Get(ctx, "workspace", "legacy")
-	if err != nil || legacy.ImageSource != "toolchain" || legacy.ExecutionImage != "example.com/output@sha256:old" {
+	if err != nil || legacy.ImageSource != "toolchain" || legacy.ExecutionImage != "example.com/output@sha256:old" || len(legacy.ExecutionRuntimes) != 1 || legacy.ExecutionRuntimes[0] != "opencode" {
 		t.Fatalf("legacy profile changed: %+v, %v", legacy, err)
 	}
 	attempt, claimed, err := repo.Claim(ctx, "legacy-reader", true, false)

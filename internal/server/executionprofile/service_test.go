@@ -54,6 +54,7 @@ func (r *memoryRepo) Finish(_ context.Context, b executionprofilemodel.Build, st
 		return errors.New("lost identity")
 	}
 	r.finishes++
+	r.profile.ExecutionImage, r.profile.ExecutionRuntimes = image, b.ExecutionRuntimes
 	r.build.Status = status
 	r.build.ExecutionImage = image
 	r.build.BuildError = diagnostic
@@ -242,16 +243,16 @@ func (v *validatorFake) ResolvePrebuilt(context.Context, executionprofilemodel.B
 	return v.digest, nil
 }
 
-func (v *validatorFake) ValidatePrebuilt(_ context.Context, b executionprofilemodel.Build) error {
+func (v *validatorFake) ValidatePrebuilt(_ context.Context, b executionprofilemodel.Build) ([]string, error) {
 	v.checked = b.ResolvedPrebuilt
-	return nil
+	return []string{"opencode", "codex"}, nil
 }
 
 func TestPrebuiltProfilePreparationWithoutBuilder(t *testing.T) {
 	ctx := context.Background()
 	r := &memoryRepo{}
 	s := NewExecutionProfileService(r, workspaceAccess{"admin"}, "", nil, true)
-	input := executionprofilemodel.Input{Name: "Prebuilt", Runtime: coreruntime.OpenCode, PrebuiltImage: "example.com/agentctl:latest"}
+	input := executionprofilemodel.Input{Name: "Prebuilt", PrebuiltImage: "example.com/agentctl:latest"}
 	p, err := s.Save(ctx, "u", "o", "w", "", 0, input)
 	if err != nil || p.ImageSource != "prebuilt" || r.build.BaseImage != "" || r.build.Destination != "" {
 		t.Fatalf("prebuilt save: %+v, %v", r.build, err)
@@ -268,6 +269,14 @@ func TestPrebuiltProfilePreparationWithoutBuilder(t *testing.T) {
 	}
 	if v.resolves != 1 || v.checked != v.digest || r.build.ExecutionImage != v.digest || r.build.Status != "ready" {
 		t.Fatalf("validation did not promote the pinned digest: %+v, %+v", v, r.build)
+	}
+	for _, runtime := range []coreruntime.Runtime{coreruntime.OpenCode, coreruntime.Codex} {
+		if digest, err := s.Resolve(ctx, "w", p.ID, runtime); err != nil || digest != v.digest {
+			t.Fatalf("detected runtime %s resolved to %q: %v", runtime, digest, err)
+		}
+	}
+	if _, err := s.Resolve(ctx, "w", p.ID, coreruntime.Kiro); !errors.Is(err, modelerrors.ErrConflict) {
+		t.Fatalf("undetected runtime resolved: %v", err)
 	}
 	r.build.ResolvedPrebuilt = r.build.ExecutionImage
 	r.build.Status, r.claimed = "reconciling", false

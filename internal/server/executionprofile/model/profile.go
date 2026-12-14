@@ -16,13 +16,14 @@ type Input struct {
 	PrebuiltImage  string              `json:"prebuiltImage,omitempty"`
 	Name           string              `json:"name"`
 	Description    string              `json:"description"`
-	Runtime        coreruntime.Runtime `json:"runtime"`
+	Runtime        coreruntime.Runtime `json:"runtime,omitempty"`
 	ToolchainImage string              `json:"toolchainImage,omitempty"`
 }
 
 type Profile struct {
-	ID          string `json:"id"`
-	WorkspaceID string `json:"workspaceId"`
+	ExecutionRuntimes []string `json:"executionRuntimes"`
+	ID                string   `json:"id"`
+	WorkspaceID       string   `json:"workspaceId"`
 	Input
 	Generation     int64     `json:"generation"`
 	Status         string    `json:"status"`
@@ -33,6 +34,7 @@ type Profile struct {
 }
 
 type Build struct {
+	ExecutionRuntimes []string            `json:"executionRuntimes"`
 	ImageSource       string              `json:"imageSource"`
 	PrebuiltImage     string              `json:"prebuiltImage,omitempty"`
 	ResolvedPrebuilt  string              `json:"resolvedPrebuilt,omitempty"`
@@ -43,7 +45,7 @@ type Build struct {
 	ProfileID         string              `json:"profileId"`
 	WorkspaceID       string              `json:"workspaceId"`
 	Generation        int64               `json:"generation"`
-	Runtime           coreruntime.Runtime `json:"runtime"`
+	Runtime           coreruntime.Runtime `json:"runtime,omitempty"`
 	ToolchainImage    string              `json:"toolchainImage,omitempty"`
 	BaseImage         string              `json:"baseImage"`
 	Destination       string              `json:"destination"`

@@ -390,12 +390,12 @@ export type TaskRunEvent = {
     };
 };
 /**
- * Supply exactly one image reference matching the image source.
+ * Supply exactly one image reference matching the image source. Toolchain mode requires a runtime. Prebuilt mode derives compatible runtimes from the image.
  */
 export type ExecutionProfileInput = {
     name: string;
     description: string;
-    runtime: 'opencode' | 'claude-code' | 'codex' | 'github-copilot' | 'kiro';
+    runtime?: 'opencode' | 'claude-code' | 'codex' | 'github-copilot' | 'kiro';
     /**
      * For older clients, inferred from the single image reference supplied when omitted.
      */
@@ -417,6 +417,7 @@ export type ExecutionProfile = ExecutionProfileInput & {
     generation: number;
     status: string;
     executionImage: string;
+    executionRuntimes: Array<'opencode' | 'claude-code' | 'codex' | 'github-copilot' | 'kiro'>;
     buildError: string;
     createdAt: string;
     updatedAt: string;
@@ -426,7 +427,7 @@ export type ExecutionProfileBuild = {
     profileId: string;
     workspaceId: string;
     generation: number;
-    runtime: 'opencode' | 'claude-code' | 'codex' | 'github-copilot' | 'kiro';
+    runtime?: 'opencode' | 'claude-code' | 'codex' | 'github-copilot' | 'kiro';
     imageSource: 'prebuilt' | 'toolchain';
     prebuiltImage?: string;
     resolvedPrebuilt?: string;
@@ -438,6 +439,7 @@ export type ExecutionProfileBuild = {
     destination: string;
     status: string;
     executionImage: string;
+    executionRuntimes: Array<'opencode' | 'claude-code' | 'codex' | 'github-copilot' | 'kiro'>;
     buildError: string;
     createdAt: string;
 };

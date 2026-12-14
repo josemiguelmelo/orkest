@@ -28,11 +28,11 @@ func imageSource(prebuiltImage string) string {
 }
 
 func profileModel(p sqlc.ExecutionProfile) executionprofilemodel.Profile {
-	return executionprofilemodel.Profile{ID: p.ID, WorkspaceID: p.WorkspaceID, Input: executionprofilemodel.Input{Name: p.Name, Description: p.Description, Runtime: coreruntime.Runtime(p.Runtime), ToolchainImage: p.ToolchainImage, PrebuiltImage: p.PrebuiltImage, ImageSource: imageSource(p.PrebuiltImage)}, Generation: p.Generation, Status: p.Status, ExecutionImage: p.ExecutionImage, BuildError: p.BuildError, CreatedAt: p.CreatedAt.Time, UpdatedAt: p.UpdatedAt.Time}
+	return executionprofilemodel.Profile{ExecutionRuntimes: p.ExecutionRuntimes, ID: p.ID, WorkspaceID: p.WorkspaceID, Input: executionprofilemodel.Input{Name: p.Name, Description: p.Description, Runtime: coreruntime.Runtime(p.Runtime), ToolchainImage: p.ToolchainImage, PrebuiltImage: p.PrebuiltImage, ImageSource: imageSource(p.PrebuiltImage)}, Generation: p.Generation, Status: p.Status, ExecutionImage: p.ExecutionImage, BuildError: p.BuildError, CreatedAt: p.CreatedAt.Time, UpdatedAt: p.UpdatedAt.Time}
 }
 
 func buildModel(b sqlc.ExecutionProfileBuild) executionprofilemodel.Build {
-	return executionprofilemodel.Build{PrebuiltImage: b.PrebuiltImage, ImageSource: imageSource(b.PrebuiltImage), ResolvedPrebuilt: b.ResolvedPrebuilt, RuntimeVersion: b.RuntimeVersion, ResolvedBase: b.ResolvedBase, ResolvedToolchain: b.ResolvedToolchain, ID: b.ID, ProfileID: b.ProfileID, WorkspaceID: b.WorkspaceID, Generation: b.Generation, Runtime: coreruntime.Runtime(b.Runtime), ToolchainImage: b.ToolchainImage, BaseImage: b.BaseImage, Destination: b.Destination, Status: b.Status, ExecutionImage: b.ExecutionImage, BuildError: b.BuildError, Owner: b.Owner, CreatedAt: b.CreatedAt.Time}
+	return executionprofilemodel.Build{ExecutionRuntimes: b.ExecutionRuntimes, PrebuiltImage: b.PrebuiltImage, ImageSource: imageSource(b.PrebuiltImage), ResolvedPrebuilt: b.ResolvedPrebuilt, RuntimeVersion: b.RuntimeVersion, ResolvedBase: b.ResolvedBase, ResolvedToolchain: b.ResolvedToolchain, ID: b.ID, ProfileID: b.ProfileID, WorkspaceID: b.WorkspaceID, Generation: b.Generation, Runtime: coreruntime.Runtime(b.Runtime), ToolchainImage: b.ToolchainImage, BaseImage: b.BaseImage, Destination: b.Destination, Status: b.Status, ExecutionImage: b.ExecutionImage, BuildError: b.BuildError, Owner: b.Owner, CreatedAt: b.CreatedAt.Time}
 }
 
 func (r *ExecutionProfileRepository) List(ctx context.Context, ws string) ([]executionprofilemodel.Profile, error) {
@@ -63,7 +63,7 @@ func (r *ExecutionProfileRepository) Save(ctx context.Context, p executionprofil
 	if create {
 		row, err = q.InsertExecutionProfile(ctx, sqlc.InsertExecutionProfileParams{ID: p.ID, WorkspaceID: p.WorkspaceID, Name: p.Name, Description: p.Description, Runtime: string(p.Runtime), ToolchainImage: p.ToolchainImage, PrebuiltImage: p.PrebuiltImage})
 	} else {
-		row, err = q.UpdateExecutionProfile(ctx, sqlc.UpdateExecutionProfileParams{WorkspaceID: p.WorkspaceID, ID: p.ID, Name: p.Name, Description: p.Description, ToolchainImage: p.ToolchainImage, PrebuiltImage: p.PrebuiltImage, Generation: p.Generation})
+		row, err = q.UpdateExecutionProfile(ctx, sqlc.UpdateExecutionProfileParams{WorkspaceID: p.WorkspaceID, ID: p.ID, Name: p.Name, Description: p.Description, ToolchainImage: p.ToolchainImage, PrebuiltImage: p.PrebuiltImage, Runtime: string(p.Runtime), Generation: p.Generation})
 	}
 	if err != nil {
 		return p, mapError(err, modelerrors.ErrConflict, modelerrors.ErrConflict)
@@ -122,11 +122,14 @@ func (r *ExecutionProfileRepository) Finish(ctx context.Context, b executionprof
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	q := r.q.WithTx(tx)
-	row, err := q.FinishExecutionBuild(ctx, sqlc.FinishExecutionBuildParams{ID: b.ID, Owner: b.Owner, Status: status, ExecutionImage: image, BuildError: diagnostic})
+	if status == "ready" && b.PrebuiltImage == "" {
+		b.ExecutionRuntimes = []string{string(b.Runtime)}
+	}
+	row, err := q.FinishExecutionBuild(ctx, sqlc.FinishExecutionBuildParams{ID: b.ID, Owner: b.Owner, Status: status, ExecutionImage: image, BuildError: diagnostic, ExecutionRuntimes: b.ExecutionRuntimes})
 	if err != nil {
 		return err
 	}
-	if err = q.PromoteExecutionBuild(ctx, sqlc.PromoteExecutionBuildParams{ID: row.ProfileID, Generation: row.Generation, Status: status, ExecutionImage: image, BuildError: diagnostic}); err != nil {
+	if err = q.PromoteExecutionBuild(ctx, sqlc.PromoteExecutionBuildParams{ID: row.ProfileID, Generation: row.Generation, Status: status, ExecutionImage: image, BuildError: diagnostic, ExecutionRuntimes: row.ExecutionRuntimes}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
