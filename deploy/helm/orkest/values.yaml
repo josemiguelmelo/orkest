@@ -25,3 +25,9 @@ providerEnv: []
 
 # Set true when secretName contains a CODEX_AUTH_JSON key.
 codexAuthEnabled: false
+
+# Existing Secrets used by validation and worker Pods to pull execution images.
+executionImagePullSecrets: []
+
+# Existing kubernetes.io/dockerconfigjson Secret used by the platform to inspect images.
+executionImageRegistrySecret: ""

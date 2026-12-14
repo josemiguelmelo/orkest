@@ -1,0 +1,14 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: orkest-image-validation
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "orkest.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      orkest.image-validation: "true"
+  policyTypes: ["Ingress", "Egress"]
+  ingress: []
+  egress: []

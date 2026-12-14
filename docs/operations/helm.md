@@ -5,8 +5,8 @@ its in-cluster Kubernetes executor. It uses the public GHCR images published by
 the repository's [release workflow](../../.github/workflows/release.yml). One
 `imageTag` selects the matching platform and runtime images.
 
-The chart does not install PostgreSQL, Keycloak, an ingress controller, storage
-provisioners, or network policies. Those services and a compatible RWX storage
+The chart does not install PostgreSQL, Keycloak, an ingress controller, or storage
+provisioners. Those services and a compatible RWX storage
 class are supplied by the cluster. See the [example values](../../deploy/helm/orkest/values.example.yaml).
 
 ## ArgoCD
@@ -88,14 +88,27 @@ account with token automount disabled. The chart fixes the deployment at one
 replica because multi-instance coordination is not qualified.
 
 Permit platform-to-worker control traffic on TCP 8081 and worker-to-platform MCP
-traffic. Keep worker Services internal. The chart does not create network
-policies. Back up PostgreSQL, the encryption key, and the complete persistent
+traffic. Keep worker Services internal. Back up PostgreSQL, the encryption key, and the complete persistent
 claim together. Environment variables sourced from Secrets are read when the Pod
 starts; restart the Deployment after rotating their values.
 
-Real-cluster recovery and runtime continuation remain unqualified. Kubernetes
-execution-profile builds and task-editor workloads are not supported yet; see the
-[Kubernetes executor reference](../reference/executors/kubernetes.md#current-qualification-limits).
+Real-cluster recovery and runtime continuation remain unqualified. See the
+[Kubernetes executor reference](../reference/executors/kubernetes.md#current-qualification-limits)
+for limits on toolchain composition and task-editor workloads.
+
+The chart provisions validation Job permissions and a deny-all NetworkPolicy
+for image validation Pods in the release namespace. Use an Orkest image tag
+that includes Kubernetes prebuilt image validation. Use one Orkest release per
+namespace, with a CNI that enforces NetworkPolicy. Keep validation Pods outside
+broader allow policies, since Kubernetes combines allowed traffic across
+policies. The platform and workload nodes must use the same CPU architecture.
+
+For a private prebuilt image, set `executionImageRegistrySecret` to an existing
+`kubernetes.io/dockerconfigjson` Secret in the release namespace. The platform
+mounts it to resolve and inspect images. Set `executionImagePullSecrets` to the
+list of existing pull Secrets for validation Pods and worker Pods. The same
+Secret can be used for both settings. The platform needs HTTPS access to the
+registry and its authentication endpoints.
 
 Render before connecting the chart to ArgoCD:
 

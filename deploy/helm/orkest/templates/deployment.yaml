@@ -54,6 +54,14 @@ spec:
                   fieldPath: metadata.namespace
             - name: ORKEST_KUBERNETES_INSTALLATION_ID
               value: {{ include "orkest.fullname" . | quote }}
+            {{- with .Values.executionImagePullSecrets }}
+            - name: ORKEST_KUBERNETES_IMAGE_PULL_SECRETS
+              value: {{ join "," . | quote }}
+            {{- end }}
+            {{- if .Values.executionImageRegistrySecret }}
+            - name: DOCKER_CONFIG
+              value: /var/run/orkest/registry
+            {{- end }}
             - name: ORKEST_KUBERNETES_DATA_PVC
               value: {{ include "orkest.dataClaimName" . | quote }}
             - name: ORKEST_KUBERNETES_DATA_SUBPATH
@@ -136,6 +144,11 @@ spec:
           volumeMounts:
             - name: orkest-data
               mountPath: /var/lib/orkest
+            {{- if .Values.executionImageRegistrySecret }}
+            - name: execution-image-registry
+              mountPath: /var/run/orkest/registry
+              readOnly: true
+            {{- end }}
           readinessProbe:
             httpGet:
               path: /healthz
@@ -161,3 +174,11 @@ spec:
         - name: orkest-data
           persistentVolumeClaim:
             claimName: {{ include "orkest.dataClaimName" . }}
+        {{- with .Values.executionImageRegistrySecret }}
+        - name: execution-image-registry
+          secret:
+            secretName: {{ . | quote }}
+            items:
+              - key: .dockerconfigjson
+                path: config.json
+        {{- end }}
